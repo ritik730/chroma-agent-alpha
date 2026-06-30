@@ -22,6 +22,7 @@ def load_cdf(filepath: str) -> tuple[np.ndarray, np.ndarray, dict]:
 
     if "ordinate_values" in ds.variables:
         intensity = np.array(ds.variables["ordinate_values"][:], dtype=np.float64)
+        meta["format"] = "NetCDF-1D"
         if "actual_delay_time" in ds.variables and "actual_sampling_interval" in ds.variables:
             delay = float(ds.variables["actual_delay_time"][:])
             interval = float(ds.variables["actual_sampling_interval"][:])
@@ -34,8 +35,27 @@ def load_cdf(filepath: str) -> tuple[np.ndarray, np.ndarray, dict]:
             run_length = float(ds.variables.get("actual_run_time_length", [n - 1])[0])
             rt = np.linspace(0.0, run_length, n)
             meta["rt_reconstructed"] = True
+            
+        # Default unit for 1D chromatography is mAU (UV/Vis) unless specified/overridden
+        meta["unit"] = "mAU"
+        if "detector_unit" in ds.ncattrs():
+            meta["unit"] = ds.getncattr("detector_unit")
+        elif "detector_unit" in ds.variables["ordinate_values"].ncattrs():
+            meta["unit"] = ds.variables["ordinate_values"].getncattr("detector_unit")
+            
+        detector_name = ""
+        if "detector_name" in ds.ncattrs():
+            detector_name = str(ds.getncattr("detector_name")).upper()
+        elif "detector_name" in ds.variables["ordinate_values"].ncattrs():
+            detector_name = str(ds.variables["ordinate_values"].getncattr("detector_name")).upper()
+            
+        if "FID" in detector_name or "FLAME" in detector_name:
+            meta["unit"] = "pA"
+            
     elif "total_intensity" in ds.variables:
         intensity = np.array(ds.variables["total_intensity"][:], dtype=np.float64)
+        meta["format"] = "GC-MS (NetCDF)"
+        meta["unit"] = "Abundance"
         if "scan_acquisition_time" in ds.variables:
             # Typically scan_acquisition_time is in seconds, convert to minutes
             rt = np.array(ds.variables["scan_acquisition_time"][:], dtype=np.float64) / 60.0
@@ -43,11 +63,21 @@ def load_cdf(filepath: str) -> tuple[np.ndarray, np.ndarray, dict]:
             n = len(intensity)
             rt = np.linspace(0.0, n - 1, n)
             meta["rt_reconstructed"] = True
+            
+        if "detector_unit" in ds.ncattrs():
+            meta["unit"] = ds.getncattr("detector_unit")
     else:
         raise KeyError(f"No ordinate_values or total_intensity in {filepath}. Variables: {list(ds.variables)}")
 
-    if "detector_unit" in ds.ncattrs():
-        meta["unit"] = ds.getncattr("detector_unit")
+    # Clean up unit formatting
+    if "unit" in meta:
+        u = str(meta["unit"]).strip()
+        if u.lower() in ("mau", "millivolts", "mv", "millivolt", "abs", "absorbance"):
+            meta["unit"] = "mAU"
+        elif u.lower() in ("pa", "picoamperes", "picoampere", "amp", "amps"):
+            meta["unit"] = "pA"
+        elif u.lower() in ("abundance", "counts", "count", "intensity", "counts/sec", "cps"):
+            meta["unit"] = "Abundance"
 
     ds.close()
     return rt, intensity, meta
@@ -115,7 +145,8 @@ def load_mzml(filepath: str) -> tuple[np.ndarray, np.ndarray, dict, list]:
     intensity = np.array(intensity_list, dtype=np.float64)
     meta = {
         "source": Path(filepath).name,
-        "format": "mzML"
+        "format": "mzML (GC-MS)",
+        "unit": "Abundance"
     }
     return rt, intensity, meta, spectra_data
 
@@ -316,7 +347,8 @@ def load_xms(filepath: str) -> tuple[np.ndarray, np.ndarray, dict, list]:
     intensity = np.array(intensity_list, dtype=np.float64)
     meta = {
         "source": Path(filepath).name,
-        "format": "XMS"
+        "format": "Varian XMS (GC-MS)",
+        "unit": "Abundance"
     }
     return rt, intensity, meta, spectra_data
 
@@ -368,9 +400,10 @@ def load_agilent_ch(filepath: str) -> tuple[np.ndarray, np.ndarray, dict]:
             
         meta = {
             "source": Path(filepath).name,
-            "format": "Agilent .ch",
+            "format": "Agilent .ch (GC-FID)",
             "points": n,
-            "version": version
+            "version": version,
+            "unit": "pA"
         }
         return rt, intensity, meta
 
@@ -428,9 +461,10 @@ def load_agilent_ch(filepath: str) -> tuple[np.ndarray, np.ndarray, dict]:
 
     meta = {
         "source": Path(filepath).name,
-        "format": "Agilent .ch",
+        "format": "Agilent .ch (GC-FID)",
         "points": n,
-        "version": version
+        "version": version,
+        "unit": "pA"
     }
     return rt, intensity, meta
 

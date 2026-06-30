@@ -1123,10 +1123,21 @@ def export_comparison(req: AlignRequest, username: str = Depends(authenticate_us
             
         current_col += 3
 
+    # Detect detector unit from the reference or first sample to dynamicize headers
+    unit = "mAU"
+    for sid in ordered_samples:
+        try:
+            s_data = load_processed_data(sid)
+            if s_data and "meta" in s_data and "unit" in s_data["meta"]:
+                unit = s_data["meta"]["unit"]
+                break
+        except Exception:
+            pass
+
     ws.row_dimensions[5].height = 20
     sub_headers = ["Compound Name", "Class", "Ref Peak Index", "Ref RT (min)"]
     for sid in ordered_samples:
-        sub_headers.extend(["Area (mAU·min)", "Height (mAU)", "RT (min)"])
+        sub_headers.extend([f"Area ({unit}·min)", f"Height ({unit})", "RT (min)"])
         
     for col_idx, sh in enumerate(sub_headers, 1):
         cell = ws.cell(row=5, column=col_idx, value=sh)
@@ -1322,10 +1333,15 @@ def create_excel_report(
     meta_cell.font = Font(name="Calibri", size=9, italic=True, color="808080")
     meta_cell.alignment = Alignment(horizontal="center")
 
+    # Detect dynamic detector unit from file metadata
+    unit = "mAU"
+    if "meta" in data and "unit" in data["meta"]:
+        unit = data["meta"]["unit"]
+
     # Headers
     headers = [
-        "Peak Index", "RT (min)", "Height (mAU)", "Area (mAU·min)", "GNN Purity", 
-        "Corrected Area (mAU·min)", "Resolution", "Tailing Factor", "Theoretical Plates", "Signal to Noise (S/N)",
+        "Peak Index", "RT (min)", f"Height ({unit})", f"Area ({unit}·min)", "GNN Purity", 
+        f"Corrected Area ({unit}·min)", "Resolution", "Tailing Factor", "Theoretical Plates", "Signal to Noise (S/N)",
         "Compound ID", "Compound Class", "Match Score", "Fragments Matched",
         "Std Area (rStd)", "Response Factor", "USP Limit (ppm)", "Quantified ppm", "Solvent Content (%)", "Compliance"
     ]

@@ -1892,10 +1892,29 @@
             return { ppm: null, contentPct: null, status: null, limit: limit, calibrated: false };
         }
 
+        function updateTableHeaderUnits(unit) {
+            const table = document.getElementById('peaks-table');
+            if (!table) return;
+            const thead = table.querySelector('thead');
+            if (!thead) return;
+            const headers = thead.querySelectorAll('th');
+            if (headers.length >= 4) {
+                headers[2].textContent = `Height (${unit})`;
+                headers[3].textContent = `Area (${unit}·min)`;
+            }
+        }
+
         // Render Peaks table with matching classes and formatting
         function renderPeaksTable(peaks, matches) {
             const tbody = document.getElementById('peaks-table-body');
             tbody.innerHTML = '';
+
+            // Resolve dynamic detector unit from active file metadata
+            let unit = "mAU";
+            if (currentRunData && currentRunData.meta && currentRunData.meta.unit) {
+                unit = currentRunData.meta.unit;
+            }
+            updateTableHeaderUnits(unit);
 
             if (!peaks || peaks.length === 0) {
                 tbody.innerHTML = '<tr><td colspan="15" style="text-align: center; color: var(--text-muted); padding: 2rem;">No peaks detected in this run.</td></tr>';
@@ -2055,8 +2074,8 @@
                     <td colspan="15" style="padding: 0.5rem 0.75rem; border-bottom: 1px solid var(--border-subtle); background: rgba(0, 0, 0, 0.15);">
                         <div class="details-expanded-grid">
                             <div class="details-item"><strong>Index:</strong> <span>${idx}</span></div>
-                            <div class="details-item"><strong>Peak Height:</strong> <span>${height} mAU</span></div>
-                            <div class="details-item"><strong>Peak Area:</strong> <span>${area} mAU·min</span></div>
+                            <div class="details-item"><strong>Peak Height:</strong> <span>${height} ${unit}</span></div>
+                            <div class="details-item"><strong>Peak Area:</strong> <span>${area} ${unit}·min</span></div>
                             <div class="details-item"><strong>GNN Purity:</strong> <span>${purity}</span></div>
                             <div class="details-item"><strong>Resolution:</strong> <span>${resolution}</span></div>
                             <div class="details-item"><strong>Tailing Factor:</strong> <span>${tailing}</span></div>
@@ -2084,6 +2103,9 @@
             // Reconstruct continuous RT axis from start of first peak to end of last
             const peaks = data.peaks || [];
             if (peaks.length === 0) return;
+
+            // Resolve dynamic detector unit
+            const unit = (data.meta && data.meta.unit) ? data.meta.unit : "mAU";
 
             let rtMin = Math.min(...peaks.map(p => p.rt_start)) - 0.5;
             let rtMax = Math.max(...peaks.map(p => p.rt_end)) + 0.5;
@@ -2127,7 +2149,7 @@
                 return {
                     x: t,
                     y: signalAtRt,
-                    label: `Peak ${p.peak_index} (RT=${t.toFixed(2)}min, Height=${p.peak_height_mAU.toFixed(0)}mAU, Area=${p.peak_area_mAU.toFixed(1)})`
+                    label: `Peak ${p.peak_index} (RT=${t.toFixed(2)}min, Height=${p.peak_height_mAU.toFixed(0)}${unit}, Area=${p.peak_area_mAU.toFixed(1)}${unit}·min)`
                 };
             });
 
@@ -2141,7 +2163,7 @@
                     labels: rtAxis,
                     datasets: [
                         {
-                            label: 'Chromatogram Trace (mAU)',
+                            label: `Chromatogram Trace (${unit})`,
                             data: intensityAxis,
                             borderColor: '#10b981',
                             borderWidth: 1.5,
@@ -2181,7 +2203,7 @@
                         y: {
                             title: {
                                 display: true,
-                                text: 'Detector Signal (mAU)',
+                                text: `Detector Signal (${unit})`,
                                 color: '#9ca3af',
                                 font: { family: 'Outfit', size: 12, weight: '500' }
                             },
@@ -2204,7 +2226,7 @@
                                     if (context.datasetIndex === 1) {
                                         return context.raw.label;
                                     }
-                                    return `RT: ${context.parsed.x.toFixed(2)} min | Signal: ${context.parsed.y.toFixed(1)} mAU`;
+                                    return `RT: ${context.parsed.x.toFixed(2)} min | Signal: ${context.parsed.y.toFixed(1)} ${unit}`;
                                 }
                             }
                         }
@@ -2338,6 +2360,12 @@
             document.getElementById('btn-export-excel').disabled = true;
             document.getElementById('viewport-title').textContent = `Chromatogram Profile: Multi-Run Alignment Overlay (Ref: ${alignData.reference_sample_id})`;
 
+            // Resolve dynamic detector unit from reference sample metadata if available
+            let unit = "mAU";
+            if (currentRunData && currentRunData.meta && currentRunData.meta.unit) {
+                unit = currentRunData.meta.unit;
+            }
+
             renderAlignedChart(alignData);
             renderComparisonTable(alignData);
         }
@@ -2386,7 +2414,7 @@
                     apexPoints.push({
                         x: rt,
                         y: height,
-                        label: `${sid} - Peak ${p.peak_index} (RT=${p.retention_time.toFixed(2)}min, Height=${height.toFixed(0)}mAU)`
+                        label: `${sid} - Peak ${p.peak_index} (RT=${p.retention_time.toFixed(2)}min, Height=${height.toFixed(0)}${unit})`
                     });
                 });
                 
@@ -2431,7 +2459,7 @@
                         y: {
                             title: {
                                 display: true,
-                                text: 'Detector Signal (mAU)',
+                                text: `Detector Signal (${unit})`,
                                 color: '#9ca3af',
                                 font: { family: 'Outfit', size: 12, weight: '500' }
                             },
@@ -2463,7 +2491,7 @@
                                     if (context.dataset.type === 'scatter') {
                                         return context.raw.label;
                                     }
-                                    return `${context.dataset.label}: RT=${context.parsed.x.toFixed(2)} min | Signal=${context.parsed.y.toFixed(1)} mAU`;
+                                    return `${context.dataset.label}: RT=${context.parsed.x.toFixed(2)} min | Signal=${context.parsed.y.toFixed(1)} ${unit}`;
                                 }
                             }
                         }
@@ -2511,9 +2539,15 @@
             const th_class = document.createElement('th'); th_class.textContent = "Class"; tr2.appendChild(th_class);
             const th_rt = document.createElement('th'); th_rt.textContent = "Ref RT (min)"; tr2.appendChild(th_rt);
             
+            // Resolve dynamic detector unit from current active run to display in headers
+            let unit = "mAU";
+            if (currentRunData && currentRunData.meta && currentRunData.meta.unit) {
+                unit = currentRunData.meta.unit;
+            }
+
             orderedSamples.forEach(sid => {
-                const th_a = document.createElement('th'); th_a.textContent = "Area"; tr2.appendChild(th_a);
-                const th_h = document.createElement('th'); th_h.textContent = "Height"; tr2.appendChild(th_h);
+                const th_a = document.createElement('th'); th_a.textContent = `Area (${unit}·min)`; tr2.appendChild(th_a);
+                const th_h = document.createElement('th'); th_h.textContent = `Height (${unit})`; tr2.appendChild(th_h);
                 const th_rt_s = document.createElement('th'); th_rt_s.textContent = "RT (min)"; tr2.appendChild(th_rt_s);
             });
             thead.appendChild(tr2);
