@@ -2119,14 +2119,19 @@
                 const t = rtMin + (i / nPoints) * (rtMax - rtMin);
                 rtAxis.push(t);
                 
-                // Sum Gaussian profiles for all peaks to model the chromatogram curve
+                // Sum Split-Gaussian profiles (to model tailing factor) for all peaks
                 let signal = 0.05; // tiny baseline offset
                 peaks.forEach(p => {
                     const apex = p.retention_time;
                     const height = p.peak_height_mAU;
                     const width = p.rt_end - p.rt_start;
-                    const sigma = width / 4.0; // estimate standard deviation
+                    const tailingVal = parseFloat(p.tailing) || 1.0;
                     
+                    const sigmaAvg = width / 4.0;
+                    const sigma1 = (2.0 * sigmaAvg) / (1.0 + tailingVal);
+                    const sigma2 = (2.0 * sigmaAvg * tailingVal) / (1.0 + tailingVal);
+                    
+                    const sigma = (t <= apex) ? sigma1 : sigma2;
                     const val = height * Math.exp(-Math.pow(t - apex, 2) / (2 * Math.pow(sigma, 2)));
                     signal += val;
                 });
@@ -2141,8 +2146,13 @@
                     const apex = otherP.retention_time;
                     const height = otherP.peak_height_mAU;
                     const width = otherP.rt_end - otherP.rt_start;
-                    const sigma = width / 4.0;
+                    const tailingVal = parseFloat(otherP.tailing) || 1.0;
                     
+                    const sigmaAvg = width / 4.0;
+                    const sigma1 = (2.0 * sigmaAvg) / (1.0 + tailingVal);
+                    const sigma2 = (2.0 * sigmaAvg * tailingVal) / (1.0 + tailingVal);
+                    
+                    const sigma = (t <= apex) ? sigma1 : sigma2;
                     const val = height * Math.exp(-Math.pow(t - apex, 2) / (2 * Math.pow(sigma, 2)));
                     signalAtRt += val;
                 });
