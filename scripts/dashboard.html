@@ -2100,133 +2100,71 @@
         function renderChart(data) {
             const ctx = document.getElementById('chromatogramChart').getContext('2d');
             
+            // Reconstruct continuous RT axis from start of first peak to end of last
             const peaks = data.peaks || [];
             if (peaks.length === 0) return;
 
             // Resolve dynamic detector unit
             const unit = (data.meta && data.meta.unit) ? data.meta.unit : "mAU";
 
-            let rtAxis = [];
-            let intensityAxis = [];
-            let isRawData = false;
+            let rtMin = Math.min(...peaks.map(p => p.rt_start)) - 0.5;
+            let rtMax = Math.max(...peaks.map(p => p.rt_end)) + 0.5;
+            rtMin = Math.max(0, rtMin);
 
-            if (data.retention_time && data.intensity && data.retention_time.length > 0) {
-                rtAxis = data.retention_time;
-                intensityAxis = data.intensity;
-                isRawData = true;
-            } else {
-                // Reconstruct continuous RT axis from start of first peak to end of last
-                let rtMin = Math.min(...peaks.map(p => p.rt_start)) - 0.5;
-                let rtMax = Math.max(...peaks.map(p => p.rt_end)) + 0.5;
-                rtMin = Math.max(0, rtMin);
+            const nPoints = 800;
+            const rtAxis = [];
+            const intensityAxis = [];
 
-                const nPoints = 800;
-                for (let i = 0; i < nPoints; i++) {
-                    const t = rtMin + (i / nPoints) * (rtMax - rtMin);
-                    rtAxis.push(t);
+            for (let i = 0; i < nPoints; i++) {
+                const t = rtMin + (i / nPoints) * (rtMax - rtMin);
+                rtAxis.push(t);
+                
+                // Sum Gaussian profiles for all peaks to model the chromatogram curve
+                let signal = 0.05; // tiny baseline offset
+                peaks.forEach(p => {
+                    const apex = p.retention_time;
+                    const height = p.peak_height_mAU;
+                    const width = p.rt_end - p.rt_start;
+                    const sigma = width / 4.0; // estimate standard deviation
                     
-                    // Sum Gaussian profiles for all peaks to model the chromatogram curve
-                    let signal = 0.05; // tiny baseline offset
-                    peaks.forEach(p => {
-                        const apex = p.retention_time;
-                        const height = p.peak_height_mAU;
-                        const width = p.rt_end - p.rt_start;
-                        const sigma = width / 4.0; // estimate standard deviation
-                        
-                        const val = height * Math.exp(-Math.pow(t - apex, 2) / (2 * Math.pow(sigma, 2)));
-                        signal += val;
-                    });
-                    intensityAxis.push(signal);
-                }
+                    const val = height * Math.exp(-Math.pow(t - apex, 2) / (2 * Math.pow(sigma, 2)));
+                    signal += val;
+                });
+                intensityAxis.push(signal);
             }
 
-            // Helper to get signal value at a specific retention time
-            function getSignalAtRt(rt) {
-                if (rtAxis.length === 0) return 0.05;
-                let closestIdx = 0;
-                let minDiff = Infinity;
-                for (let i = 0; i < rtAxis.length; i++) {
-                    const diff = Math.abs(rtAxis[i] - rt);
-                    if (diff < minDiff) {
-                        minDiff = diff;
-                        closestIdx = i;
-                    }
-                }
-                return intensityAxis[closestIdx];
-            }
-
-            // Build peak apex scatter points aligning with the curve
+            // Build peak apex scatter points aligning with the reconstructed curve
             const apexPoints = peaks.map(p => {
                 const t = p.retention_time;
-                const signalAtRt = getSignalAtRt(t);
-                const compoundName = p.compound_name || "unidentified";
+                let signalAtRt = 0.05; // match the baseline offset in intensityAxis
+                peaks.forEach(otherP => {
+                    const apex = otherP.retention_time;
+                    const height = otherP.peak_height_mAU;
+                    const width = otherP.rt_end - otherP.rt_start;
+                    const sigma = width / 4.0;
+                    
+                    const val = height * Math.exp(-Math.pow(t - apex, 2) / (2 * Math.pow(sigma, 2)));
+                    signalAtRt += val;
+                });
                 return {
                     x: t,
                     y: signalAtRt,
-                    label: `Peak ${p.peak_index} [${compoundName}] (RT=${t.toFixed(2)}min, Height=${p.peak_height_mAU.toFixed(0)}${unit}, Area=${p.peak_area_mAU.toFixed(1)}${unit}·min)`
+                    label: `Peak ${p.peak_index} (RT=${t.toFixed(2)}min, Height=${p.peak_height_mAU.toFixed(0)}${unit}, Area=${p.peak_area_mAU.toFixed(1)}${unit}·min)`
                 };
             });
-
-            // Map time-series to coordinates array for robustness
-            const linePoints = [];
-            for (let i = 0; i < rtAxis.length; i++) {
-                linePoints.push({ x: rtAxis[i], y: intensityAxis[i] });
-            }
 
             if (chartInstance) {
                 chartInstance.destroy();
             }
 
-            // Register custom droplines and apex labels plugin
-            const peakAnnotationsPlugin = {
-                id: 'peakAnnotations',
-                afterDatasetsDraw(chart) {
-                    const { ctx, scales: { x, y } } = chart;
-                    ctx.save();
-                    
-                    peaks.forEach(p => {
-                        const rt = p.retention_time;
-                        const signalVal = getSignalAtRt(rt);
-                        
-                        const pixelX = x.getPixelForValue(rt);
-                        const pixelApexY = y.getPixelForValue(signalVal);
-                        const pixelBaselineY = y.getPixelForValue(0.0); // drop line to baseline
-                        
-                        // 1. Draw Dotted Vertical Dropline
-                        ctx.beginPath();
-                        ctx.strokeStyle = 'rgba(255, 255, 255, 0.15)'; // subtle line in dark mode dashboard
-                        ctx.lineWidth = 1;
-                        ctx.setLineDash([3, 3]);
-                        ctx.moveTo(pixelX, pixelApexY);
-                        ctx.lineTo(pixelX, pixelBaselineY);
-                        ctx.stroke();
-                        ctx.setLineDash([]);
-                        
-                        // 2. Draw Apex Text Label
-                        const compoundName = p.compound_name || "unidentified";
-                        const labelText = compoundName !== "unidentified" ? compoundName : rt.toFixed(2);
-                        
-                        ctx.font = '500 9px Outfit, sans-serif';
-                        ctx.fillStyle = compoundName !== "unidentified" ? '#06b6d4' : '#9ca3af'; // Cyan for identified, soft gray for RT
-                        ctx.textAlign = 'center';
-                        ctx.textBaseline = 'bottom';
-                        
-                        if (pixelX >= x.left && pixelX <= x.right && pixelApexY >= y.top && pixelApexY <= y.bottom) {
-                            ctx.fillText(labelText, pixelX, pixelApexY - 4);
-                        }
-                    });
-                    
-                    ctx.restore();
-                }
-            };
-
             chartInstance = new Chart(ctx, {
                 type: 'line',
                 data: {
+                    labels: rtAxis,
                     datasets: [
                         {
                             label: `Chromatogram Trace (${unit})`,
-                            data: linePoints,
+                            data: intensityAxis,
                             borderColor: '#10b981',
                             borderWidth: 1.5,
                             fill: true,
@@ -2241,8 +2179,8 @@
                             backgroundColor: '#06b6d4',
                             borderColor: 'rgba(255, 255, 255, 0.4)',
                             borderWidth: 1,
-                            pointRadius: 0, // Hide dots by default to declutter curve
-                            pointHoverRadius: 5, // Show dot when hovering for tooltips
+                            pointRadius: 3,
+                            pointHoverRadius: 5,
                             showLine: false
                         }
                     ]
@@ -2293,8 +2231,7 @@
                             }
                         }
                     }
-                },
-                plugins: [peakAnnotationsPlugin]
+                }
             });
         }
 
@@ -2488,7 +2425,7 @@
                     backgroundColor: color,
                     borderColor: 'rgba(255, 255, 255, 0.4)',
                     borderWidth: 1,
-                    pointRadius: 0,
+                    pointRadius: 3.5,
                     pointHoverRadius: 5,
                     showLine: false
                 });
