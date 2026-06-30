@@ -12,10 +12,10 @@ model_list:
       rpm: 30                # requests per minute — stay under free-tier limits
       tpm: 100000            # tokens per minute
 
-  # ── T1-FREE: Scout fallback (free Llama) ──────────────────────────
+  # ── T1-FREE: Scout fallback (free Qwen) ──────────────────────────
   - model_name: "claude-t1-free"
     litellm_params:
-      model: "openrouter/meta-llama/llama-3.1-8b-instruct:free"
+      model: "openrouter/qwen/qwen-2.5-7b-instruct:free"
       api_key: "os.environ/OPENROUTER_API_KEY"
       supports_function_calling: true
       max_tokens: 4096
@@ -38,10 +38,10 @@ model_list:
       rpm: 20                # free-tier is aggressively limited upstream
       tpm: 80000
 
-  # ── T2-FREE: Gemma fallback (free, avoids paid t3 on rate-limit) ──
+  # ── T2-FREE: Qwen Coder fallback (free, high data accuracy) ───────
   - model_name: "claude-t2-free"
     litellm_params:
-      model: "openrouter/google/gemma-4-31b-it:free"
+      model: "openrouter/qwen/qwen-2.5-coder-32b-instruct:free"
       api_key: "os.environ/OPENROUTER_API_KEY"
       supports_function_calling: true
       max_tokens: 8192
@@ -78,9 +78,18 @@ model_list:
       tpm: 120000
 
   # ── Claude Proxy Fallbacks (Port 8080) ──────────────────────────
+  - model_name: "claude-proxy-flash-lite"
+    litellm_params:
+      model: "anthropic/gemini-2.5-flash-lite"
+      api_base: "http://localhost:8080"
+      api_key: "sk-dummy"
+      max_tokens: 4096
+      temperature: 0.3
+      request_timeout: 30
+
   - model_name: "claude-proxy-flash"
     litellm_params:
-      model: "anthropic/gemini-3-flash-agent"
+      model: "anthropic/gemini-2.5-flash"
       api_base: "http://localhost:8080"
       api_key: "sk-dummy"
       max_tokens: 4096
@@ -89,9 +98,59 @@ model_list:
 
   - model_name: "claude-proxy-pro"
     litellm_params:
-      model: "anthropic/gemini-3.1-pro-high"
+      model: "anthropic/claude-opus-4-6-thinking"
       api_base: "http://localhost:8080"
       api_key: "sk-dummy"
+      max_tokens: 8192
+      temperature: 0.2
+      request_timeout: 60
+
+  # ── Gemini BYOK Fallbacks (Direct API Keys) ──────────────────────
+  # Load-balanced across Account 1 and Account 2
+  - model_name: "gemini-byok-flash-lite"
+    litellm_params:
+      model: "gemini/gemini-2.5-flash-lite"
+      api_key: "os.environ/GEMINI_API_KEY_ACCOUNT_1"
+      max_tokens: 4096
+      temperature: 0.3
+      request_timeout: 30
+
+  - model_name: "gemini-byok-flash-lite"
+    litellm_params:
+      model: "gemini/gemini-2.5-flash-lite"
+      api_key: "os.environ/GEMINI_API_KEY_ACCOUNT_2"
+      max_tokens: 4096
+      temperature: 0.3
+      request_timeout: 30
+
+  - model_name: "gemini-byok-flash"
+    litellm_params:
+      model: "gemini/gemini-2.5-flash"
+      api_key: "os.environ/GEMINI_API_KEY_ACCOUNT_1"
+      max_tokens: 4096
+      temperature: 0.3
+      request_timeout: 30
+
+  - model_name: "gemini-byok-flash"
+    litellm_params:
+      model: "gemini/gemini-2.5-flash"
+      api_key: "os.environ/GEMINI_API_KEY_ACCOUNT_2"
+      max_tokens: 4096
+      temperature: 0.3
+      request_timeout: 30
+
+  - model_name: "gemini-byok-pro"
+    litellm_params:
+      model: "gemini/gemini-2.5-pro"
+      api_key: "os.environ/GEMINI_API_KEY_ACCOUNT_1"
+      max_tokens: 8192
+      temperature: 0.2
+      request_timeout: 60
+
+  - model_name: "gemini-byok-pro"
+    litellm_params:
+      model: "gemini/gemini-2.5-pro"
+      api_key: "os.environ/GEMINI_API_KEY_ACCOUNT_2"
       max_tokens: 8192
       temperature: 0.2
       request_timeout: 60
@@ -110,10 +169,10 @@ router_settings:
   allowed_fails: 2           # ← increased from 1 — less aggressive cooldown
   cooldown_time: 30          # ← NEW: cool down a deployment for 30s after failures
   fallbacks:
-    - {"claude-t1": ["claude-t2"]}
-    - {"claude-t1-free": ["claude-t2"]}
-    - {"claude-t2": ["claude-t2-free"]}
-    - {"claude-t2-free": []}
-    - {"claude-t3": ["claude-t2"]}
-    - {"claude-t3-cot": ["claude-t2"]}
+    - {"claude-t1": ["gemini-byok-flash-lite", "claude-proxy-flash-lite", "claude-t2"]}
+    - {"claude-t1-free": ["gemini-byok-flash-lite", "claude-proxy-flash-lite", "claude-t2"]}
+    - {"claude-t2": ["gemini-byok-flash", "claude-proxy-flash", "claude-t2-free"]}
+    - {"claude-t2-free": ["gemini-byok-flash-lite", "claude-proxy-flash-lite"]}
+    - {"claude-t3": ["gemini-byok-pro", "claude-proxy-pro", "claude-t2"]}
+    - {"claude-t3-cot": ["gemini-byok-pro", "claude-proxy-pro", "claude-t2"]}
 

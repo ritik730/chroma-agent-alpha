@@ -20,14 +20,15 @@ Inference: Cloud-only (OpenRouter) — no local compute or Ollama required
 
 ## THREE-TIER ROUTER (LiteLLM proxy on port 4000)
 
-| Tier | Model | Purpose | Cost |
-|------|-------|---------|------|
-| T1 | google/gemini-2.5-flash-lite | classify, label, json_reformat, dedup | ~₹0.010/call |
-| T2 | google/gemma-4-31b-it:free | summarize, enrich, compact_memory, research_synthesis | ₹0 |
-| T3 | deepseek/deepseek-v4-flash | all coding, pipeline, GNN, scientific analysis | ~₹0.011/call |
+| Tier | Stage 1 (Primary Model) | Stage 2 (First Fallback) | Stage 3 (BYOK Load-Balanced) | Stage 4 (Local Proxy Port 8080) |
+|---|---|---|---|---|
+| **T1 Scout** | `google/gemini-2.5-flash-lite` | `qwen-2.5-7b-instruct:free` | `gemini-2.5-flash-lite` (Direct) | `gemini-2.5-flash-lite` (Proxy) |
+| **T2 Analyst** | `google/gemma-4-31b-it:free` | `qwen-2.5-coder-32b-instruct:free` | `gemini-2.5-flash` (Direct) | `gemini-2.5-flash` (Proxy) |
+| **T3 Architect**| `deepseek/deepseek-v4-flash` | `qwen-2.5-coder-32b-instruct:free` | `gemini-2.5-pro` (Direct) | `claude-opus-4-6-thinking` (Proxy) |
+| **T3-CoT** | `deepseek-r1-distill-qwen-32b` | — | `gemini-2.5-pro` (Direct) | `claude-opus-4-6-thinking` (Proxy) |
 
-Budget ceiling: ≤₹500/month | Projected actual: ~₹52/month OpenRouter
-*Cost Governance:* Proxy and low-cost tiers defend against AI budget drain. Mappings are fully modular: swap proxy/tiers for native Claude subscriptions in `litellm_config.yaml` when funding allows.
+Budget ceiling: ≤₹500/month | Projected actual under normal conditions: ~₹52/month OpenRouter (with $3.097/month strict limits).
+*Cost Governance & Failovers:* Redundant multi-cloud paths bypass OpenRouter rate limits or credit blocks. Direct Google BYOK keys (Account 1 & 2 round-robin) and local fallback proxies ensure 100% pipeline uptime at ₹0 extra cost. Tiers are fully modular inside `litellm_config.yaml`.
 
 ### Mid-session model switch
 ```

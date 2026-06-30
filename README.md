@@ -45,9 +45,12 @@ CHROMA-AGENT-ALPHA is an open-source, vendor-agnostic data processing pipeline a
 ### Multi-Sample RT Alignment
 In addition to the single-run ETL pipeline, CHROMA features a **Multi-Sample Retention Time Alignment** engine. Accessible via the REST endpoint `POST /run/align` and integrated into the web dashboard, it downsamples raw profiles to a 1000-point timeline and executes a **Sakoe-Chiba constrained Dynamic Time Warping (DTW)** algorithm in under 110ms. This corrects linear and non-linear chromatography column drift, allowing side-by-side peak matching and overlay visualization in Chart.js.
 
-### Dual-Agent Orchestration
-*   **Macro Brain:** Antigravity (Gemini Pro) — Structures plans and manages workflows.
-*   **Micro Engine:** Claude Code — Executes file operations, runs validation pipelines, and manages local service deployment.
+### Dual-Agent Development & Double-Loop Runtime Validation
+*   **Development-Time (Dual-Agent Design):** We utilize a dual-agent configuration during development, where a **Macro Brain** (Antigravity/Gemini Pro) structures the pipeline layout and a **Micro Engine** (Claude Code) writes, compiles, and tests the code in ephemeral sandbox containers. This ensures syntax and architectural integrity before code release.
+*   **Runtime (Double-Loop Validation with Zero-Agent Portability):** When deployed in external labs, the pipeline runs as a standalone Python application on local CPUs with zero AI dependencies, enforcing a dual-layer check:
+    *   **Loop 1 (Environment Validation):** Syntax validation and dependency matches are managed natively by Python, preventing package-level or library compilation failures.
+    *   **Loop 2 (Mathematical & Physical Validation):** Hardcoded validation checks inside `pipeline_server.py` and `deconv.py` automatically verify physical constraints (e.g., verifying that peak areas are strictly positive and GCN deconvolution probability vectors satisfy the softmax boundary: $\sum \theta = 1.0$).
+    *   **Exception Flagging:** Any boundary violations trigger exceptions that are caught and automatically flagged in the output report, ensuring scientific reproducibility without requiring external AI agent dependencies.
 
 ### Cost-Governance: Limiting the LLM Bill to ₹500/Month
 To ensure feasibility for academic labs and individual researchers, CHROMA-AGENT-ALPHA implements a strict cost-gating routing layer managed by LiteLLM (Port 4000) to keep total monthly LLM operating costs under **₹500 (approx. $6 USD)**:
@@ -56,17 +59,18 @@ To ensure feasibility for academic labs and individual researchers, CHROMA-AGENT
 
 1. **Local Semantic Caching (LaminDB & SQLite):** Peak spectra and telemetry metadata are dynamically hashed. Repeated chromatograms or identical samples query the local cache directly, resulting in **₹0 cost** for redundant runs.
 2. **Confidence-Gated Router Logic (Gemini 2.5 Flash-Lite):** Over 90% of naming, metadata formatting, and validation tasks are initially routed to `google/gemini-2.5-flash-lite` (costing only ~₹0.010 per call). Only when the structural confidence score falls below a threshold ($C < 0.85$) does the router fallback to more expensive tiers.
-3. **Budget Router Tiering:**
+3. **Budget Router Tiering & Multi-Stage Redundancy:**
+To maximize cost efficiency and eliminate a single point of failure (SPOF), CHROMA-AGENT-ALPHA implements a **4-stage fallback and load-balanced routing system** inside LiteLLM:
 
-| Tier | Model | Tasks | Avg. Cost | Cost-Control Role |
+| Tier | Stage 1 (Primary Model) | Stage 2 (First Fallback) | Stage 3 (BYOK Load-Balanced) | Stage 4 (Local Proxy Port 8080) |
 |---|---|---|---|---|
-| **T1 Scout** | `google/gemini-2.5-flash-lite` | Structural reformats, labels, JSON validation | ~₹0.010 / call | Primary low-cost worker; handles 92% of traffic. |
-| **T2 Analyst** | `google/gemma-4-31b-it:free` | Memory summaries, text enrichment, class mappings | ₹0 / call | Free tier integration for non-critical summaries. |
-| **T3 Architect**| `deepseek/deepseek-v4-flash` | Coding, GNN model configuration, pipeline execution | ~₹0.011 / call | Mid-tier for code updates and execution logs. |
-| **T3-CoT** | `deepseek-r1-distill-qwen-32b` | Complex mathematical/logical reasoning, deconv audits | ~₹0.030 / call | Called only for auditing high-overlap ambiguity. |
-| **T4 Fallback** | `Claude Sonnet/Opus (local proxy)` | Final automated pipeline fallback | Capped by quota | Offline local proxy fallback to prevent billing spikes. |
+| **T1 Scout** | `google/gemini-2.5-flash-lite` | `qwen-2.5-7b-instruct:free` | `gemini-2.5-flash-lite` | `gemini-2.5-flash-lite` (Proxy) |
+| **T2 Analyst** | `google/gemma-4-31b-it:free` | `qwen-2.5-coder-32b-instruct:free` | `gemini-2.5-flash` | `gemini-2.5-flash` (Proxy) |
+| **T3 Architect**| `deepseek/deepseek-v4-flash` | `qwen-2.5-coder-32b-instruct:free` | `gemini-2.5-pro` | `claude-opus-4-6-thinking` (Proxy) |
+| **T3-CoT** | `deepseek-r1-distill-qwen-32b` | — | `gemini-2.5-pro` | `claude-opus-4-6-thinking` (Proxy) |
 
-*Note: The **Antigravity** proxy is used as a fallback layer for system queries and pipeline errors.*
+*Note: Stage 3 BYOK routes queries directly through two free Google AI Studio keys in a round-robin format, doubling request-per-minute (RPM) limits at zero cost. Stage 4 local proxy acts as the ultimate offline safety net to prevent pipeline crashes during total cloud outages.*
+
 
 ---
 

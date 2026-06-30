@@ -30,9 +30,11 @@
 
 ## Budget Governance (₹500 / month limit)
 - **OpenRouter Credit Limit**: Set to `$3.097 / monthly` (approx. ₹258/month), ensuring a strict buffer under the ₹500/month maximum limit.
-- **Model Efficiency Tiers**:
-  - **Tier 1 (Scout)**: `google/gemini-2.5-flash-lite` (highly cost-effective at $0.10/M input tokens)
-  - **Tier 2 (Analyst)**: `google/gemma-4-31b-it:free` (100% free endpoint)
-  - **Tier 3 (Architect)**: `deepseek/deepseek-v4-flash` (cost-optimized paid endpoint)
-- **Proxy Fallback Tiers**:
-  - Direct local proxy (`claude-opus-4-6-thinking` and `gemini-3-flash-agent`) is utilized for free/low-cost fallback processing, avoiding external usage.
+- **Model Efficiency Tiers (4-Stage Load-Balanced / Failover)**:
+  - **T1 Scout**: `google/gemini-2.5-flash-lite` -> Fallbacks: `qwen-2.5-7b-instruct:free` -> BYOK direct keys -> Local proxy.
+  - **T2 Analyst**: `google/gemma-4-31b-it:free` -> Fallbacks: `qwen-2.5-coder-32b-instruct:free` -> BYOK `gemini-2.5-flash` -> Local proxy.
+  - **T3 Architect**: `deepseek/deepseek-v4-flash` -> Fallbacks: `qwen-2.5-coder-32b-instruct:free` -> BYOK `gemini-2.5-pro` -> Local proxy.
+  - **T3-CoT (Reasoning)**: `deepseek-r1-distill-qwen-32b` -> Fallbacks: BYOK `gemini-2.5-pro` -> Local proxy.
+- **BYOK & Load-Balancing Config**:
+  - Direct Gemini API Keys (Account 1 and Account 2 round-robin) are integrated, providing high-RPM load-balancing and direct cloud fallback at ₹0 cost.
+  - Proxy fallback routes requests locally to localhost:8080 when cloud endpoints fail, securing 100% pipeline stability under credit exhaustion or network outages.
