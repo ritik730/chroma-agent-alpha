@@ -8,6 +8,8 @@
   2. Optimized model fallback configurations (`models_to_try`) to prioritize fast, high-availability flash models (`gemini-2.5-flash-lite`, `gemini-3-flash-agent`, `gemini-3.5-flash-low`) and shortened individual timeouts to `20s`, preventing pipeline hangs during rate limits.
   3. Fixed a UI glitch in `dashboard.html` by clearing the peaks table body and showing a loading indicator during run changes.
   4. Successfully ran AI enrichment for `test_lavender_mix` (106 peaks) through the local proxy, resolving peak 1256 from `unidentified` to `Eucalyptol`.
+  5. Fixed auto-load behavior in `dashboard.html` so that when the background autonomous ingestion watcher completes a run (e.g. `131221ajcsa35_1.cdf`), the frontend automatically loads and renders the new chromatogram and peaks table.
+
 
 ---
 

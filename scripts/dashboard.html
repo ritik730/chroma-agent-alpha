@@ -1064,6 +1064,8 @@
         let chartInstance = null;
         let currentRunData = null;
         let activeSampleId = null;
+        let previousWatcherFile = null;
+        let previousWatcherStage = null;
 
         // Logging utility
         function log(message, type = 'info') {
@@ -1113,6 +1115,27 @@
                 // Update Auto Ingestion Progress Panel
                 const progressPanel = document.getElementById('watcher-progress-panel');
                 const wStatus = data.watcher_status;
+                
+                // Auto-load completed watcher run
+                if (wStatus) {
+                    const filename = wStatus.current_file;
+                    const stage = wStatus.stage;
+                    
+                    if (filename && previousWatcherFile === filename && 
+                        previousWatcherStage !== 'complete' && stage === 'complete') {
+                        let sampleId = filename;
+                        const lastDot = filename.lastIndexOf('.');
+                        if (lastDot !== -1) {
+                            sampleId = filename.substring(0, lastDot);
+                        }
+                        log(`Autonomous run completed for ${filename}. Loading results...`, 'success');
+                        loadRun(sampleId);
+                    }
+                    
+                    previousWatcherFile = filename;
+                    previousWatcherStage = stage;
+                }
+                
                 const dismissedFile = localStorage.getItem('watcher_dismissed_file');
                 
                 if (wStatus && (wStatus.active || wStatus.stage === 'complete' || wStatus.stage === 'failed')) {
