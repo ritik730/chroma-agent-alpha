@@ -257,6 +257,15 @@ def upload_file(file: UploadFile = File(...), username: str = Depends(authentica
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to write file: {e}")
 
+    # Mark as manually uploaded via UI to prevent background watcher auto-trigger
+    try:
+        sample_id = Path(safe_filename).stem
+        manual_lock = PROC_DIR / f"{sample_id}.manual"
+        manual_lock.touch()
+        print(f"[UPLOAD] Created manual upload lock file: {manual_lock.name}")
+    except Exception as lock_err:
+        print(f"[UPLOAD] Warning: Failed to create manual upload lock file: {lock_err}")
+
     return {
         "status": "ok",
         "filename": safe_filename,
@@ -1958,6 +1967,11 @@ def watch_raw_data_folder():
                 
                 # If currently processing, skip
                 if sample_id in currently_processing:
+                    continue
+                
+                # Skip manually uploaded files from UI
+                manual_lock = PROC_DIR / f"{sample_id}.manual"
+                if manual_lock.exists():
                     continue
                 
                 # File size stability check (to ensure GC-MS/HPLC finished writing)

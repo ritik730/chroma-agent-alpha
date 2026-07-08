@@ -9,6 +9,8 @@
   3. Fixed a UI glitch in `dashboard.html` by clearing the peaks table body and showing a loading indicator during run changes.
   4. Successfully ran AI enrichment for `test_lavender_mix` (106 peaks) through the local proxy, resolving peak 1256 from `unidentified` to `Eucalyptol`.
   5. Fixed auto-load behavior in `dashboard.html` so that when the background autonomous ingestion watcher completes a run (e.g. `131221ajcsa35_1.cdf`), the frontend automatically loads and renders the new chromatogram and peaks table.
+  6. Fixed auto-starting of pipeline on UI upload. UI uploads create a `<sample_id>.manual` lock file in `processed/.cache/`, preventing background folder watcher from auto-triggering the pipeline. Manual execution via dashboard remains active.
+
 
 
 ---
