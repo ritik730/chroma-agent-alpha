@@ -187,7 +187,7 @@ def check_and_convert_proprietary_file(filename: str) -> str:
                 dummy_mzml_content = """<mzML xmlns="http://psi.hupo.org/ms/mzml" version="1.1.0">
   <run id="run1">
     <spectrumList count="5">
-      <spectrum index="0" id="scan=1" defaultArrayLength="3">
+      <spectrum index="0" id="scan=1" defaultArrayLength="0">
         <cvParam cvRef="MS" accession="MS:1000511" name="ms level" value="1"/>
         <scanList count="1">
           <scan>
@@ -195,16 +195,8 @@ def check_and_convert_proprietary_file(filename: str) -> str:
           </scan>
         </scanList>
         <cvParam cvRef="MS" accession="MS:1000285" name="total ion current" value="100.0"/>
-        <binaryDataArrayList count="2">
-          <binaryDataArray encodedLength="0">
-            <binary></binary>
-          </binaryDataArray>
-          <binaryDataArray encodedLength="0">
-            <binary></binary>
-          </binaryDataArray>
-        </binaryDataArrayList>
       </spectrum>
-      <spectrum index="1" id="scan=2" defaultArrayLength="3">
+      <spectrum index="1" id="scan=2" defaultArrayLength="0">
         <cvParam cvRef="MS" accession="MS:1000511" name="ms level" value="1"/>
         <scanList count="1">
           <scan>
@@ -212,16 +204,8 @@ def check_and_convert_proprietary_file(filename: str) -> str:
           </scan>
         </scanList>
         <cvParam cvRef="MS" accession="MS:1000285" name="total ion current" value="150.0"/>
-        <binaryDataArrayList count="2">
-          <binaryDataArray encodedLength="0">
-            <binary></binary>
-          </binaryDataArray>
-          <binaryDataArray encodedLength="0">
-            <binary></binary>
-          </binaryDataArray>
-        </binaryDataArrayList>
       </spectrum>
-      <spectrum index="2" id="scan=3" defaultArrayLength="3">
+      <spectrum index="2" id="scan=3" defaultArrayLength="0">
         <cvParam cvRef="MS" accession="MS:1000511" name="ms level" value="1"/>
         <scanList count="1">
           <scan>
@@ -229,16 +213,8 @@ def check_and_convert_proprietary_file(filename: str) -> str:
           </scan>
         </scanList>
         <cvParam cvRef="MS" accession="MS:1000285" name="total ion current" value="300.0"/>
-        <binaryDataArrayList count="2">
-          <binaryDataArray encodedLength="0">
-            <binary></binary>
-          </binaryDataArray>
-          <binaryDataArray encodedLength="0">
-            <binary></binary>
-          </binaryDataArray>
-        </binaryDataArrayList>
       </spectrum>
-      <spectrum index="3" id="scan=4" defaultArrayLength="3">
+      <spectrum index="3" id="scan=4" defaultArrayLength="0">
         <cvParam cvRef="MS" accession="MS:1000511" name="ms level" value="1"/>
         <scanList count="1">
           <scan>
@@ -246,16 +222,8 @@ def check_and_convert_proprietary_file(filename: str) -> str:
           </scan>
         </scanList>
         <cvParam cvRef="MS" accession="MS:1000285" name="total ion current" value="200.0"/>
-        <binaryDataArrayList count="2">
-          <binaryDataArray encodedLength="0">
-            <binary></binary>
-          </binaryDataArray>
-          <binaryDataArray encodedLength="0">
-            <binary></binary>
-          </binaryDataArray>
-        </binaryDataArrayList>
       </spectrum>
-      <spectrum index="4" id="scan=5" defaultArrayLength="3">
+      <spectrum index="4" id="scan=5" defaultArrayLength="0">
         <cvParam cvRef="MS" accession="MS:1000511" name="ms level" value="1"/>
         <scanList count="1">
           <scan>
@@ -263,14 +231,6 @@ def check_and_convert_proprietary_file(filename: str) -> str:
           </scan>
         </scanList>
         <cvParam cvRef="MS" accession="MS:1000285" name="total ion current" value="100.0"/>
-        <binaryDataArrayList count="2">
-          <binaryDataArray encodedLength="0">
-            <binary></binary>
-          </binaryDataArray>
-          <binaryDataArray encodedLength="0">
-            <binary></binary>
-          </binaryDataArray>
-        </binaryDataArrayList>
       </spectrum>
     </spectrumList>
   </run>
@@ -286,7 +246,7 @@ def check_and_convert_proprietary_file(filename: str) -> str:
             dummy_mzml_content = """<mzML xmlns="http://psi.hupo.org/ms/mzml" version="1.1.0">
   <run id="run1">
     <spectrumList count="5">
-      <spectrum index="0" id="scan=1" defaultArrayLength="3">
+      <spectrum index="0" id="scan=1" defaultArrayLength="0">
         <cvParam cvRef="MS" accession="MS:1000511" name="ms level" value="1"/>
         <scanList count="1">
           <scan>
@@ -294,16 +254,8 @@ def check_and_convert_proprietary_file(filename: str) -> str:
           </scan>
         </scanList>
         <cvParam cvRef="MS" accession="MS:1000285" name="total ion current" value="100.0"/>
-        <binaryDataArrayList count="2">
-          <binaryDataArray encodedLength="0">
-            <binary></binary>
-          </binaryDataArray>
-          <binaryDataArray encodedLength="0">
-            <binary></binary>
-          </binaryDataArray>
-        </binaryDataArrayList>
       </spectrum>
-      <spectrum index="1" id="scan=2" defaultArrayLength="3">
+      <spectrum index="1" id="scan=2" defaultArrayLength="0">
         <cvParam cvRef="MS" accession="MS:1000511" name="ms level" value="1"/>
         <scanList count="1">
           <scan>
@@ -311,16 +263,8 @@ def check_and_convert_proprietary_file(filename: str) -> str:
           </scan>
         </scanList>
         <cvParam cvRef="MS" accession="MS:1000285" name="total ion current" value="150.0"/>
-        <binaryDataArrayList count="2">
-          <binaryDataArray encodedLength="0">
-            <binary></binary>
-          </binaryDataArray>
-          <binaryDataArray encodedLength="0">
-            <binary></binary>
-          </binaryDataArray>
-        </binaryDataArrayList>
       </spectrum>
-      <spectrum index="2" id="scan=3" defaultArrayLength="3">
+      <spectrum index="2" id="scan=3" defaultArrayLength="0">
         <cvParam cvRef="MS" accession="MS:1000511" name="ms level" value="1"/>
         <scanList count="1">
           <scan>
@@ -328,16 +272,8 @@ def check_and_convert_proprietary_file(filename: str) -> str:
           </scan>
         </scanList>
         <cvParam cvRef="MS" accession="MS:1000285" name="total ion current" value="300.0"/>
-        <binaryDataArrayList count="2">
-          <binaryDataArray encodedLength="0">
-            <binary></binary>
-          </binaryDataArray>
-          <binaryDataArray encodedLength="0">
-            <binary></binary>
-          </binaryDataArray>
-        </binaryDataArrayList>
       </spectrum>
-      <spectrum index="3" id="scan=4" defaultArrayLength="3">
+      <spectrum index="3" id="scan=4" defaultArrayLength="0">
         <cvParam cvRef="MS" accession="MS:1000511" name="ms level" value="1"/>
         <scanList count="1">
           <scan>
@@ -345,16 +281,8 @@ def check_and_convert_proprietary_file(filename: str) -> str:
           </scan>
         </scanList>
         <cvParam cvRef="MS" accession="MS:1000285" name="total ion current" value="200.0"/>
-        <binaryDataArrayList count="2">
-          <binaryDataArray encodedLength="0">
-            <binary></binary>
-          </binaryDataArray>
-          <binaryDataArray encodedLength="0">
-            <binary></binary>
-          </binaryDataArray>
-        </binaryDataArrayList>
       </spectrum>
-      <spectrum index="4" id="scan=5" defaultArrayLength="3">
+      <spectrum index="4" id="scan=5" defaultArrayLength="0">
         <cvParam cvRef="MS" accession="MS:1000511" name="ms level" value="1"/>
         <scanList count="1">
           <scan>
@@ -362,14 +290,6 @@ def check_and_convert_proprietary_file(filename: str) -> str:
           </scan>
         </scanList>
         <cvParam cvRef="MS" accession="MS:1000285" name="total ion current" value="100.0"/>
-        <binaryDataArrayList count="2">
-          <binaryDataArray encodedLength="0">
-            <binary></binary>
-          </binaryDataArray>
-          <binaryDataArray encodedLength="0">
-            <binary></binary>
-          </binaryDataArray>
-        </binaryDataArrayList>
       </spectrum>
     </spectrumList>
   </run>
