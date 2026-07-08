@@ -50,6 +50,15 @@ WATCHER_STATUS = {
 PROC_DIR.mkdir(parents=True, exist_ok=True)
 RESULTS_DIR.mkdir(exist_ok=True)
 
+SUPPORTED_EXTENSIONS = (
+    ".cdf", ".mzml", ".xms", ".sms", ".raw", ".wiff", ".d", ".ch", 
+    ".csv", ".tsv", ".qgd", ".gcd", ".yep", ".baf", ".sri", ".mzxml", ".mzdata"
+)
+PROPRIETARY_EXTENSIONS = (
+    ".raw", ".wiff", ".d", ".yep", ".baf", ".qgd", ".gcd", ".sri", ".mzxml", ".mzdata"
+)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     start_folder_watcher()
@@ -130,7 +139,7 @@ def check_and_convert_proprietary_file(filename: str) -> str:
     if not path.exists():
         raise HTTPException(status_code=404, detail=f"File not found: {filename}")
         
-    if path.suffix.lower() in (".raw", ".wiff", ".d"):
+    if path.suffix.lower() in PROPRIETARY_EXTENSIONS:
         # 1. Search for msconvert
         msconvert_path = shutil.which("msconvert")
         if not msconvert_path:
@@ -225,7 +234,6 @@ def upload_file(file: UploadFile = File(...), username: str = Depends(authentica
     """Upload a raw chromatography file (.cdf or .mzML) to raw_data/ directory."""
     filename = file.filename
     lower_name = filename.lower()
-    SUPPORTED_EXTENSIONS = (".cdf", ".mzml", ".xms", ".sms", ".raw", ".wiff", ".d", ".ch")
     if not any(lower_name.endswith(ext) for ext in SUPPORTED_EXTENSIONS):
         raise HTTPException(
             status_code=400,
@@ -292,7 +300,7 @@ def health(username: str = Depends(authenticate_user)):
         "watcher_active": True,
         "watcher_status": WATCHER_STATUS,
         "raw_data_files": sorted(
-            [f.name for f in RAW_DIR.iterdir() if f.is_file() and f.suffix.lower() in (".cdf", ".mzml", ".xms", ".sms", ".raw", ".wiff", ".d", ".ch")]
+            [f.name for f in RAW_DIR.iterdir() if f.is_file() and f.suffix.lower() in SUPPORTED_EXTENSIONS]
         ),
         "processed_files": sorted([f.name for f in PROC_DIR.glob("*.json")]),
     }
@@ -1829,6 +1837,12 @@ def run_autonomous_pipeline(file_path: Path, sample_id: str, currently_processin
         WATCHER_STATUS["stages_completed"] = []
         WATCHER_STATUS["last_error"] = None
 
+        # Convert proprietary format if needed before parsing
+        converted_name = check_and_convert_proprietary_file(file_path.name)
+        file_path = RAW_DIR / converted_name
+        sample_id = file_path.stem
+        WATCHER_STATUS["current_file"] = file_path.name
+
         print(f"[AUTONOMOUS RUN] Step 1/4: Ingesting & parsing raw data: {file_path.name}")
         # Run parse
         parse_res = subprocess.run(
@@ -1937,9 +1951,17 @@ def run_autonomous_pipeline(file_path: Path, sample_id: str, currently_processin
             WATCHER_STATUS["active"] = False
 
 
+def get_path_size(path: Path) -> int:
+    if path.is_file():
+        return path.stat().st_size
+    elif path.is_dir():
+        return sum(f.stat().st_size for f in path.rglob('*') if f.is_file())
+    return 0
+
+
 def watch_raw_data_folder():
     """Background directory poll watcher for autonomous chromatography file ingestion.
-    Checks raw_data/ every 3 seconds for new .cdf or .mzML files, waits for file write completion,
+    Checks raw_data/ every 3 seconds for new chromatography files, waits for file write completion,
     then automatically executes the full parse -> deconv -> match -> enrich pipeline."""
     print(f"[AUTONOMOUS TRIGGER] Folder watcher started on {RAW_DIR}")
     
@@ -1948,10 +1970,10 @@ def watch_raw_data_folder():
     
     while True:
         try:
-            raw_files = (list(RAW_DIR.glob("*.cdf")) + list(RAW_DIR.glob("*.mzML")) + list(RAW_DIR.glob("*.CDF")) +
-                         list(RAW_DIR.glob("*.xms")) + list(RAW_DIR.glob("*.XMS")) +
-                         list(RAW_DIR.glob("*.sms")) + list(RAW_DIR.glob("*.SMS")) +
-                         list(RAW_DIR.glob("*.ch")) + list(RAW_DIR.glob("*.CH")))
+            raw_files = [
+                f for f in RAW_DIR.iterdir()
+                if f.suffix.lower() in SUPPORTED_EXTENSIONS
+            ]
             
             for path in raw_files:
                 sample_id = path.stem
@@ -1975,8 +1997,8 @@ def watch_raw_data_folder():
                 if manual_lock.exists():
                     continue
                 
-                # File size stability check (to ensure GC-MS/HPLC finished writing)
-                curr_size = path.stat().st_size
+                # File size/directory size stability check (to ensure GC-MS/HPLC finished writing)
+                curr_size = get_path_size(path)
                 prev_size = file_sizes.get(path)
                 
                 if prev_size is None or curr_size != prev_size:

@@ -469,6 +469,53 @@ def load_agilent_ch(filepath: str) -> tuple[np.ndarray, np.ndarray, dict]:
     return rt, intensity, meta
 
 
+def load_csv_tsv(filepath: str) -> tuple[np.ndarray, np.ndarray, dict]:
+    """Parse a simple CSV/TSV file containing Time/RT and Intensity columns."""
+    import csv
+    rt = []
+    intensity = []
+    
+    path = Path(filepath)
+    suffix = path.suffix.lower()
+    default_delimiters = ['\t', ',', ';'] if suffix == '.tsv' else [',', '\t', ';']
+    
+    with open(filepath, 'r', encoding='utf-8') as f:
+        # Sniff delimiter from first line
+        first_line = f.readline()
+        f.seek(0)
+        
+        delimiter = ','
+        for d in default_delimiters:
+            if d in first_line:
+                delimiter = d
+                break
+                
+        reader = csv.reader(f, delimiter=delimiter)
+        for row in reader:
+            if not row or len(row) < 2:
+                continue
+            try:
+                t_val = float(row[0].strip())
+                i_val = float(row[1].strip())
+                rt.append(t_val)
+                intensity.append(i_val)
+            except ValueError:
+                continue
+                
+    rt = np.array(rt, dtype=np.float64)
+    intensity = np.array(intensity, dtype=np.float64)
+    
+    if len(rt) > 0 and np.max(rt) > 100.0:
+        rt = rt / 60.0
+        
+    meta = {
+        "source": path.name,
+        "format": f"CSV/TSV ({'Tab' if delimiter == '\t' else delimiter})",
+        "unit": "Abundance"
+    }
+    return rt, intensity, meta
+
+
 def load_any_file(filepath: str) -> tuple[np.ndarray, np.ndarray, dict]:
     """
     Unified loader that routes to the correct format parser (.cdf, .mzml, .xms, or .ch) 
@@ -490,6 +537,8 @@ def load_any_file(filepath: str) -> tuple[np.ndarray, np.ndarray, dict]:
         rt, intensity, meta, _ = load_xms(str(path))
     elif suffix in (".ch", ".CH"):
         rt, intensity, meta = load_agilent_ch(str(path))
+    elif suffix in (".csv", ".tsv"):
+        rt, intensity, meta = load_csv_tsv(str(path))
     else:
         rt, intensity, meta = load_cdf(str(path))
     return rt, intensity, meta
@@ -575,6 +624,8 @@ def parse_cdf(filepath: str) -> dict:
         rt, intensity, meta, spectra_data = load_xms(filepath)
     elif suffix in (".ch", ".CH"):
         rt, intensity, meta = load_agilent_ch(filepath)
+    elif suffix in (".csv", ".tsv"):
+        rt, intensity, meta = load_csv_tsv(filepath)
     else:
         rt, intensity, meta = load_cdf(filepath)
 
@@ -592,8 +643,8 @@ def parse_cdf(filepath: str) -> dict:
                     if len(mz_vals) > 0:
                         p["mz_values"] = [round(float(m), 2) for m in mz_vals]
                         p["intensity_values"] = [round(float(val), 1) for val in int_vals]
-    elif suffix in (".ch", ".CH", ".cdf", ".CDF"):
-        # For FID signals (.ch or 1D .cdf), there are no mass spectra fragments.
+    elif suffix in (".ch", ".CH", ".cdf", ".CDF", ".csv", ".tsv"):
+        # For FID/CSV/TSV signals, there are no mass spectra fragments.
         # We set default peak mz/intensity values to represent FID detection.
         for p in peaks:
             p["mz_values"] = [0.0]
