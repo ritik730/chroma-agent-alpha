@@ -251,7 +251,7 @@ def skip_null_bytes(f) -> None:
 
 def load_xms(filepath: str) -> tuple[np.ndarray, np.ndarray, dict, list]:
     """
-    Parse a proprietary Varian .xms chromatography data file to extract 
+    Parse a proprietary Varian .xms/.sms chromatography data file to extract 
     retention times, total ion chromatogram (TIC) intensities, file metadata, 
     and mass spectra. This native parser acts as a vital tool for recovering 
     chemical profiles directly from instrument telemetry when external 
@@ -273,55 +273,53 @@ def load_xms(filepath: str) -> tuple[np.ndarray, np.ndarray, dict, list]:
             
         msdata = next((e for e in entries if e["name"] == "MSData"), None)
         if not msdata:
-            raise ValueError("MSData section not found in .xms file.")
+            raise ValueError("MSData section not found in Varian file.")
             
         f.seek(msdata["start"])
         msdata_bytes = f.read(msdata["end"] - msdata["start"])
         
     f_mem = BytesIO(msdata_bytes)
     
-    # Telemetry starts at 7966 relative to MSData start
-    # Spectra starts at 1373974 relative to MSData start
+    # Read scan count from MSData header (offset 30)
+    f_mem.seek(30)
+    n_scan = struct.unpack("<H", f_mem.read(2))[0]
+    
+    # Parse chromatograms table (starts at offset 184 relative to MSData start)
+    f_mem.seek(184)
+    rts = []
+    tics = []
+    bpcs = []
+    for _ in range(n_scan):
+        rec = f_mem.read(39)
+        scan = struct.unpack("<I", rec[0:4])[0]
+        rt = struct.unpack("<d", rec[4:12])[0]
+        tic = struct.unpack("<I", rec[14:18])[0]
+        bpc = struct.unpack("<I", rec[24:28])[0]
+        rts.append(rt)
+        tics.append(tic)
+        bpcs.append(bpc)
+        
+    # Find acq_delay (number of initial scans with TIC = 0)
+    zeros = [i for i, t in enumerate(tics) if t == 0]
+    acq_delay = max(zeros) + 1 if zeros else 0
+    
+    # Telemetry starts at 7966 relative to MSData start. Spectra starts after telemetry.
     start_offset = 7966
     stride = 282
-    n_records = (1373974 - start_offset) // stride
+    spectra_start = start_offset + n_scan * stride
     
-    # 1. Parse telemetry to get RT values and active range
-    rts = []
-    active_indices = []
-    for i in range(n_records):
-        offset = start_offset + i * stride
-        rt = struct.unpack("<f", msdata_bytes[offset+4 : offset+8])[0]
-        rts.append(rt)
-        # We only want the active run scans, say where 0.5 <= rt <= 120.0 minutes
-        if 0.5 <= rt <= 120.0:
-            active_indices.append(i)
-            
-    if not active_indices:
-        raise ValueError("No active scans found in RT range [0.5, 120.0] min.")
-        
-    start_active = active_indices[0]
-    end_active = active_indices[-1]
-    n_active = end_active - start_active + 1
-    
-    # 2. Seek to the start of spectra stream and skip to the start_active block
-    f_mem.seek(1373974)
+    # Seek to start of spectra stream and skip null padding
+    f_mem.seek(spectra_start)
     skip_null_bytes(f_mem)
     
-    # Skip blocks before start_active
-    for _ in range(start_active):
-        read_ms_block(f_mem)
-        skip_null_bytes(f_mem)
-        
-    # 3. Read active spectra blocks
+    # Read active spectra blocks
+    n_active = n_scan - acq_delay
     rt_list = []
     intensity_list = []
     spectra_data = []
     
     for i in range(n_active):
-        scan_idx = start_active + i
-        rt_val = rts[scan_idx]
-        
+        rt_val = rts[acq_delay + i]
         spec = read_ms_block(f_mem)
         skip_null_bytes(f_mem)
         
@@ -347,16 +345,48 @@ def load_xms(filepath: str) -> tuple[np.ndarray, np.ndarray, dict, list]:
     intensity = np.array(intensity_list, dtype=np.float64)
     meta = {
         "source": Path(filepath).name,
-        "format": "Varian XMS (GC-MS)",
+        "format": "Varian MS (GC-MS)",
         "unit": "Abundance"
     }
     return rt, intensity, meta, spectra_data
 
 
+def decode_delta(file_bytes: bytes, offset: int) -> np.ndarray:
+    """Decode segmented delta-compressed 16-bit/32-bit values from Agilent .ch files."""
+    idx = offset
+    signal = []
+    curr_val = 0
+    last_val = 0
+    while idx < len(file_bytes):
+        head = file_bytes[idx]
+        idx += 1
+        if head != 0x10:
+            break
+        curr_val = last_val
+        segment_length = file_bytes[idx]
+        idx += 1
+        for _ in range(segment_length):
+            if idx + 2 > len(file_bytes):
+                break
+            delta16 = struct.unpack('>h', file_bytes[idx : idx+2])[0]
+            idx += 2
+            if delta16 != -32768:
+                curr_val += delta16
+            else:
+                if idx + 4 > len(file_bytes):
+                    break
+                delta32 = struct.unpack('>i', file_bytes[idx : idx+4])[0]
+                idx += 4
+                curr_val = delta32
+            signal.append(curr_val)
+        last_val = curr_val
+    return np.array(signal, dtype=np.float64)
+
+
 def load_agilent_ch(filepath: str) -> tuple[np.ndarray, np.ndarray, dict]:
     """
     Parse a proprietary Agilent ChemStation/OpenLab .ch chromatography binary file.
-    Reads delta-compressed 16-bit and 32-bit values and scales them to abundance units.
+    Supports versions 130, 30, 8, 81 (segmented delta compression) and 179/181 (flat doubles).
     """
     with open(filepath, "rb") as f:
         file_bytes = f.read()
@@ -364,96 +394,71 @@ def load_agilent_ch(filepath: str) -> tuple[np.ndarray, np.ndarray, dict]:
     if len(file_bytes) < 4:
         raise ValueError("Empty or invalid Agilent .ch file.")
 
-    # Determine endianness and version
-    version = struct.unpack(">H", file_bytes[0:2])[0]
-    is_little = False
-    if version > 1000:
-        version = struct.unpack("<H", file_bytes[0:2])[0]
-        is_little = True
+    # Read version as Pascal string at offset 0
+    version_len = file_bytes[0]
+    version = file_bytes[1:1+version_len].decode("ascii", errors="ignore")
 
-    endian = "<" if is_little else ">"
+    # Define offsets based on version
+    if version in ("130", "30", "8", "81"):
+        intercept_offset = 4110 if version == "130" else 636
+        scale_offset = 4732 if version == "130" else 644
+        rt_first_offset = 282
+        rt_last_offset = 286
+    else:
+        # Version 179 / 181 or default
+        intercept_offset = 4724
+        scale_offset = 4732
+        rt_first_offset = 282
+        rt_last_offset = 286
 
-    if version == 817:
-        # Version 817 uses BE for header metadata, but stores data as flat LE float64 (double)
-        # Times in header are in milliseconds and must be converted to minutes.
-        try:
-            start_time = struct.unpack(">f", file_bytes[282:286])[0] / 60000.0
-            end_time = struct.unpack(">f", file_bytes[286:290])[0] / 60000.0
-        except Exception:
-            start_time = 0.0
-            end_time = 60.0
-
-        data_offset = 6144
-        if len(file_bytes) > data_offset:
-            data_bytes = file_bytes[data_offset:]
-            n = len(data_bytes) // 8
-            y_values = struct.unpack(f"<{n}d", data_bytes[:n*8])
-            intensity = np.array(y_values, dtype=np.float64)
-        else:
-            intensity = np.array([], dtype=np.float64)
-            n = 0
-            
-        if n > 1:
-            rt = np.linspace(start_time, end_time, n)
-        else:
-            rt = np.array([start_time])
-            
-        meta = {
-            "source": Path(filepath).name,
-            "format": "Agilent .ch (GC-FID)",
-            "points": n,
-            "version": version,
-            "unit": "pA"
-        }
-        return rt, intensity, meta
-
+    # Unpack scaling factor and intercept (big-endian doubles)
     try:
-        start_time = struct.unpack(f"{endian}f", file_bytes[282:286])[0]
-        end_time = struct.unpack(f"{endian}f", file_bytes[286:290])[0]
+        scale = struct.unpack(">d", file_bytes[scale_offset:scale_offset+8])[0]
+    except Exception:
+        scale = 1.333e-4
+        
+    try:
+        intercept = struct.unpack(">d", file_bytes[intercept_offset:intercept_offset+8])[0]
+        if np.isnan(intercept):
+            intercept = 0.0
+    except Exception:
+        intercept = 0.0
+
+    # Unpack retention times (millisecond time-stamps)
+    try:
+        if version in ("130", "30", "8"):
+            start_time = struct.unpack(">i", file_bytes[rt_first_offset:rt_first_offset+4])[0] / 60000.0
+            end_time = struct.unpack(">i", file_bytes[rt_last_offset:rt_last_offset+4])[0] / 60000.0
+        else:
+            start_time = struct.unpack(">f", file_bytes[rt_first_offset:rt_first_offset+4])[0] / 60000.0
+            end_time = struct.unpack(">f", file_bytes[rt_last_offset:rt_last_offset+4])[0] / 60000.0
     except Exception:
         start_time = 0.0
         end_time = 60.0
 
-    try:
-        scale = struct.unpack(f"{endian}d", file_bytes[580:588])[0]
-    except Exception:
-        scale = 1.333e-4
-
-    data_offset = 6144
-    if len(file_bytes) < data_offset:
-        data_offset = 1024
-
-    idx = data_offset
-    y_values = []
-
-    # Read first absolute value (32-bit integer)
-    if idx + 4 <= len(file_bytes):
-        curr_val = struct.unpack(f"{endian}i", file_bytes[idx : idx+4])[0]
-        y_values.append(curr_val)
-        idx += 4
+    # Determine start of data
+    if version in ("130", "30", "8", "81"):
+        try:
+            data_offset = (struct.unpack(">I", file_bytes[264:268])[0] - 1) * 512
+            if data_offset <= 0 or data_offset >= len(file_bytes):
+                data_offset = 6144
+        except Exception:
+            data_offset = 6144
     else:
-        curr_val = 0
+        # Flat double/float files (version 179/181) always start data at offset 6144
+        data_offset = 6144
 
-    while idx < len(file_bytes):
-        if idx + 2 > len(file_bytes):
-            break
-        delta16 = struct.unpack(f"{endian}h", file_bytes[idx : idx+2])[0]
-        idx += 2
+    # Decode intensity values
+    if version in ("130", "30", "8", "81"):
+        intensity = decode_delta(file_bytes, data_offset) * scale + intercept
+    else:
+        # Flat doubles (8-byte LE floats)
+        data_bytes = file_bytes[data_offset:]
+        n = len(data_bytes) // 8
+        y_values = struct.unpack(f"<{n}d", data_bytes[:n*8])
+        intensity = np.array(y_values, dtype=np.float64) * scale + intercept
 
-        if delta16 == -32768:  # 0x8000 escape code for 32-bit delta
-            if idx + 4 > len(file_bytes):
-                break
-            delta32 = struct.unpack(f"{endian}i", file_bytes[idx : idx+4])[0]
-            idx += 4
-            curr_val += delta32
-        else:
-            curr_val += delta16
-
-        y_values.append(curr_val)
-
-    intensity = np.array(y_values, dtype=np.float64) * scale
     n = len(intensity)
-    
     if n > 1:
         rt = np.linspace(start_time, end_time, n)
     else:
@@ -461,7 +466,7 @@ def load_agilent_ch(filepath: str) -> tuple[np.ndarray, np.ndarray, dict]:
 
     meta = {
         "source": Path(filepath).name,
-        "format": "Agilent .ch (GC-FID)",
+        "format": f"Agilent .ch (Version {version})",
         "points": n,
         "version": version,
         "unit": "pA"
@@ -608,70 +613,115 @@ def validate_total_area(rt: np.ndarray, corrected: np.ndarray, peaks: list[dict]
 
 def parse_cdf(filepath: str) -> dict:
     """Full pipeline: load .cdf/.mzML/.xms/.ch → ALS baseline → peak detect → trapz validate → JSON dict."""
+    import zipfile
+    
     filepath_path = Path(filepath)
+    original_filepath_path = filepath_path
+    
     if filepath_path.is_dir():
         ch_files = list(filepath_path.glob("*.ch")) + list(filepath_path.glob("*.CH"))
         if ch_files:
             filepath_path = ch_files[0]
             filepath = str(filepath_path)
+            original_filepath_path = filepath_path
             
     suffix = filepath_path.suffix.lower()
     
+    is_zip = False
+    if suffix == ".dx":
+        is_zip = True
+    elif filepath_path.is_file():
+        try:
+            with open(filepath_path, "rb") as f_check:
+                if f_check.read(4) == b"PK\x03\x04":
+                    is_zip = True
+        except Exception:
+            pass
+            
+    temp_ch_path = None
+    if is_zip:
+        with zipfile.ZipFile(filepath, "r") as z:
+            ch_files = [name for name in z.namelist() if name.lower().endswith(".ch")]
+            if not ch_files:
+                raise ValueError(f"No .CH files found in DX archive: {filepath_path.name}")
+            # Extract the first .CH file to raw_data directory under a temp name
+            extracted_name = f"temp_extracted_{Path(ch_files[0]).name}"
+            temp_ch_path = filepath_path.parent / extracted_name
+            with open(temp_ch_path, "wb") as f_out:
+                f_out.write(z.read(ch_files[0]))
+            # Update filepath and filepath_path to point to the temporary extracted file
+            filepath = str(temp_ch_path)
+            filepath_path = temp_ch_path
+            suffix = ".ch"
+
     spectra_data = None
     if suffix == ".mzml":
         rt, intensity, meta, spectra_data = load_mzml(filepath)
     elif suffix in (".xms", ".sms"):
         rt, intensity, meta, spectra_data = load_xms(filepath)
-    elif suffix in (".ch", ".CH"):
+    elif suffix in (".ch", ".CH", ".uv", ".fid"):
         rt, intensity, meta = load_agilent_ch(filepath)
     elif suffix in (".csv", ".tsv"):
         rt, intensity, meta = load_csv_tsv(filepath)
     else:
         rt, intensity, meta = load_cdf(filepath)
 
-    baseline = als_baseline(intensity)
-    corrected = intensity - baseline
+    baseline = None
+    corrected = intensity
+    peaks = []
+    total_area = 0.0
+    peak_sum = 0.0
 
-    peaks = detect_peaks(rt, corrected)
+    if len(intensity) >= 3:
+        baseline = als_baseline(intensity)
+        corrected = intensity - baseline
+        peaks = detect_peaks(rt, corrected)
 
-    if suffix in (".mzml", ".xms", ".sms"):
-        if spectra_data:
+        if suffix in (".mzml", ".xms", ".sms"):
+            if spectra_data:
+                for p in peaks:
+                    idx = p["peak_index"]
+                    if idx < len(spectra_data):
+                        mz_vals, int_vals = spectra_data[idx]
+                        if len(mz_vals) > 0:
+                            p["mz_values"] = [round(float(m), 2) for m in mz_vals]
+                            p["intensity_values"] = [round(float(val), 1) for val in int_vals]
+        elif suffix in (".ch", ".CH", ".uv", ".fid", ".cdf", ".CDF", ".csv", ".tsv"):
+            # For FID/CSV/TSV signals, there are no mass spectra fragments.
+            # We set default peak mz/intensity values to represent FID detection.
             for p in peaks:
-                idx = p["peak_index"]
-                if idx < len(spectra_data):
-                    mz_vals, int_vals = spectra_data[idx]
-                    if len(mz_vals) > 0:
-                        p["mz_values"] = [round(float(m), 2) for m in mz_vals]
-                        p["intensity_values"] = [round(float(val), 1) for val in int_vals]
-    elif suffix in (".ch", ".CH", ".cdf", ".CDF", ".csv", ".tsv"):
-        # For FID/CSV/TSV signals, there are no mass spectra fragments.
-        # We set default peak mz/intensity values to represent FID detection.
-        for p in peaks:
-            p["mz_values"] = [0.0]
-            p["intensity_values"] = [round(p["peak_height_mAU"], 1)]
-    else:
-        ds = nc.Dataset(filepath, "r")
-        if "scan_index" in ds.variables and "mass_values" in ds.variables and "intensity_values" in ds.variables and "point_count" in ds.variables:
-            for p in peaks:
-                idx = p["peak_index"]
-                if idx < len(ds.variables["scan_index"]):
-                    start_ptr = int(ds.variables["scan_index"][idx])
-                    count = int(ds.variables["point_count"][idx])
-                    if count > 0:
-                        p["mz_values"] = [round(float(m), 2) for m in ds.variables["mass_values"][start_ptr : start_ptr + count]]
-                        p["intensity_values"] = [round(float(val), 1) for val in ds.variables["intensity_values"][start_ptr : start_ptr + count]]
-        ds.close()
+                p["mz_values"] = [0.0]
+                p["intensity_values"] = [round(p["peak_height_mAU"], 1)]
+        else:
+            ds = nc.Dataset(filepath, "r")
+            if "scan_index" in ds.variables and "mass_values" in ds.variables and "intensity_values" in ds.variables and "point_count" in ds.variables:
+                for p in peaks:
+                    idx = p["peak_index"]
+                    if idx < len(ds.variables["scan_index"]):
+                        start_ptr = int(ds.variables["scan_index"][idx])
+                        count = int(ds.variables["point_count"][idx])
+                        if count > 0:
+                            p["mz_values"] = [round(float(m), 2) for m in ds.variables["mass_values"][start_ptr : start_ptr + count]]
+                            p["intensity_values"] = [round(float(val), 1) for val in ds.variables["intensity_values"][start_ptr : start_ptr + count]]
+            ds.close()
 
-    total_area, peak_sum = validate_total_area(rt, corrected, peaks)
+        total_area, peak_sum = validate_total_area(rt, corrected, peaks)
 
-    sample_id = filepath_path.stem
+    # Clean up temp extracted file if we used one
+    if temp_ch_path and temp_ch_path.exists():
+        try:
+            temp_ch_path.unlink()
+        except Exception:
+            pass
+
+    sample_id = original_filepath_path.stem
 
     result = {
         "sample_id": sample_id,
         "retention_time": [round(float(t), 4) for t in rt],
         "peaks": peaks,
         "peak_area_mAU": [p["peak_area_mAU"] for p in peaks],
-        "baseline_corrected": True,
+        "baseline_corrected": True if baseline is not None else False,
         "trapz_validation": {
             "total_signal_area": total_area,
             "sum_peak_areas": peak_sum,

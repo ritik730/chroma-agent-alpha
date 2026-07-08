@@ -173,6 +173,6 @@ router_settings:
     - {"claude-t1-free": ["gemini-byok-flash-lite", "claude-proxy-flash-lite", "claude-t2"]}
     - {"claude-t2": ["gemini-byok-flash", "claude-proxy-flash", "claude-t2-free"]}
     - {"claude-t2-free": ["gemini-byok-flash-lite", "claude-proxy-flash-lite"]}
-    - {"claude-t3": ["gemini-byok-pro", "claude-proxy-pro", "claude-t2"]}
-    - {"claude-t3-cot": ["gemini-byok-pro", "claude-proxy-pro", "claude-t2"]}
+    - {"claude-t3": ["claude-t2-free", "gemini-byok-pro", "claude-proxy-pro"]}
+    - {"claude-t3-cot": ["gemini-byok-pro", "claude-proxy-pro"]}
 

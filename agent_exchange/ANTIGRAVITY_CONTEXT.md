@@ -24,7 +24,7 @@ Claude Code is a separate agent running on the same machine. It has its own brai
 |---|---|---|
 | Opus / Sonnet | Claude models via YOUR proxy (:8080) | These consume YOUR OAuth accounts |
 | T1 (gemini-2.5-flash-lite) | OpenRouter via Port 4000 | Cloud Gemini Flash Lite, fast, low-cost |
-| T2 (deepseek-v4-flash:free) | OpenRouter via Port 4000 | Cloud DeepSeek free, 200 req/day limit |
+| T2 (gemma-4-31b-it:free) | OpenRouter via Port 4000 | Cloud Gemma 4 free, 180 req/day limit |
 | T3 (deepseek-v4-flash PAID) | OpenRouter via Port 4000 | Default paid coding route, ₹500/mo budget |
 | T3-COT (deepseek-r1-distill-qwen-32b) | OpenRouter via Port 4000 | Paid CoT for complex reasoning |
 

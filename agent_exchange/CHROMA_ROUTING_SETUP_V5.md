@@ -12,7 +12,7 @@
 | Primary Router | CCR on :3456 | **LiteLLM on :4000** | LiteLLM provides robust fallback retry arrays, cooldown configurations, and rate-limit preservation. |
 | Local Compute | Ollama (`phi4-mini`) | **Disabled (Zero Local Compute)** | Local execution OOM'd/swap-froze the Latitude 5300 host (16GB RAM). All inference is cloud-based. |
 | T1 Model | `phi4-mini` (local) | **Gemini 2.5 Flash Lite (cloud)** | Cost-effective, very fast (~0.4-0.7s), zero host RAM utilization. |
-| T2 Model | DeepSeek free | **DeepSeek V4 Flash free** | Free tier workhorse with automated Llama fallback. |
+| T2 Model | DeepSeek free | **Gemma 4 31B free** | Free tier workhorse with automated Qwen fallback. |
 | T3 Model | `deepseek-v3.2-speciale` | **DeepSeek V4 Flash paid / R1 Distill Qwen** | paid Flash for standard coding to save budget, R1 Distill for complex GNN reasoning. |
 
 ---
@@ -55,8 +55,8 @@
 |------|-------|----------|---------------|-----|------|------------|
 | **T1** | `google/gemini-2.5-flash-lite` | OpenRouter | `claude-t1` | Classify, label, json_reformat, dedup | ~₹0.010/call | 30 RPM |
 | **T1-FREE** | `meta-llama/llama-3.1-8b-instruct:free` | OpenRouter | `claude-t1-free` | Fallback scout for mechanical tasks | ₹0 | 30 RPM |
-| **T2** | `deepseek/deepseek-v4-flash:free` | OpenRouter | `claude-t2` | Summarize, enrich, compact memory | ₹0 | 20 RPM |
-| **T2-FREE** | `meta-llama/llama-3.3-70b-instruct:free` | OpenRouter | `claude-t2-free` | Fallback analyst to prevent rate-limits | ₹0 | 20 RPM |
+| **T2** | `google/gemma-4-31b-it:free` | OpenRouter | `claude-t2` | Summarize, enrich, compact memory | ₹0 | 20 RPM |
+| **T2-FREE** | `qwen/qwen-2.5-coder-32b-instruct:free` | OpenRouter | `claude-t2-free` | Fallback analyst to prevent rate-limits | ₹0 | 20 RPM |
 | **T3** | `deepseek/deepseek-v4-flash` | OpenRouter | `claude-t3` | standard coding, pipeline, GNN | ~₹0.011/call | 30 RPM |
 | **T3-COT** | `deepseek/deepseek-r1-distill-qwen-32b` | OpenRouter | `claude-t3-cot` | complex GNN reasoning & manuscripts | paid CoT | 30 RPM |
 

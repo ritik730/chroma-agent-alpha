@@ -25,7 +25,7 @@ You have access to multiple brains across two systems:
 | Tier | Model | Provider | LiteLLM Route | Use | Cost |
 |------|-------|----------|---------------|-----|------|
 | **T1** | google/gemini-2.5-flash-lite | OpenRouter | `claude-t1` | classify, label, json_reformat, dedup | ~₹0.010/call |
-| **T2** | deepseek/deepseek-v4-flash:free | OpenRouter | `claude-t2` | summarize, enrich, compact_memory | ₹0 |
+| **T2** | google/gemma-4-31b-it:free | OpenRouter | `claude-t2` | summarize, enrich, compact_memory | ₹0 |
 | **T3** | deepseek/deepseek-v4-flash | OpenRouter | `claude-t3` | standard coding, GNN deconvolution, pipeline | ~₹0.011/call |
 | **T3-COT** | deepseek/deepseek-r1-distill-qwen-32b | OpenRouter | `claude-t3-cot` | complex GNN reasoning | paid CoT |
 | **T4 Fallback** | Claude Sonnet/Opus | Local Proxy | - | Final automated pipeline fallback (triggered if T1/T2/T3 fails) | Proxy quota |
@@ -43,7 +43,7 @@ You have access to multiple brains across two systems:
 
 ```
 /model claude-t1                                       # T1: Gemini Flash Lite (scout/classify)
-/model claude-t2                                       # T2: DeepSeek V4 Flash free (analysis)
+/model claude-t2                                       # T2: Gemma 4 31B free (analysis)
 /model claude-t3                                       # T3: DeepSeek V4 Flash paid (coding/science)
 /model claude-t3-cot                                   # T3-COT: DeepSeek R1 Distill Qwen (paid CoT)
 ```
@@ -52,7 +52,7 @@ You have access to multiple brains across two systems:
 
 ```powershell
 claude-t1           # LiteLLM :4000 → Gemini Flash Lite (T1)
-claude-t2           # LiteLLM :4000 → DeepSeek V4 Flash Free (T2)
+claude-t2           # LiteLLM :4000 → Gemma 4 31B Free (T2)
 claude-t3           # LiteLLM :4000 → DeepSeek V4 Flash Paid (T3)
 claude-t3-cot       # LiteLLM :4000 → DeepSeek R1 Distill Qwen (T3 CoT)
 claude-opus         # Antigravity :8080 → Claude Opus
