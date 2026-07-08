@@ -11,6 +11,8 @@
   5. Fixed auto-load behavior in `dashboard.html` so that when the background autonomous ingestion watcher completes a run (e.g. `131221ajcsa35_1.cdf`), the frontend automatically loads and renders the new chromatogram and peaks table.
   6. Fixed auto-starting of pipeline on UI upload. UI uploads create a `<sample_id>.manual` lock file in `processed/.cache/`, preventing background folder watcher from auto-triggering the pipeline. Manual execution via dashboard remains active.
   7. Expanded file upload formats on frontend and backend to support all vendor raw file types (CDF, mzML, RAW, D, XMS, SMS, CH, WIFF) in a vendor-independent manner.
+  8. Enabled native CSV/TSV format parsing in `parse_cdf.py` and set up the FastAPI backend and autonomous folder watcher to route all 22 raw chromatography/spectrometry formats (including Thermo, Waters, Agilent, Bruker, Shimadzu, Varian, and open formats) through ProteoWizard msconvert or direct native parsers.
+
 
 
 
