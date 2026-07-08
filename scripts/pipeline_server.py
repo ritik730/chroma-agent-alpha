@@ -225,7 +225,7 @@ def upload_file(file: UploadFile = File(...), username: str = Depends(authentica
     """Upload a raw chromatography file (.cdf or .mzML) to raw_data/ directory."""
     filename = file.filename
     lower_name = filename.lower()
-    SUPPORTED_EXTENSIONS = (".cdf", ".mzml", ".xms", ".raw", ".wiff", ".d")
+    SUPPORTED_EXTENSIONS = (".cdf", ".mzml", ".xms", ".sms", ".raw", ".wiff", ".d", ".ch")
     if not any(lower_name.endswith(ext) for ext in SUPPORTED_EXTENSIONS):
         raise HTTPException(
             status_code=400,
@@ -292,7 +292,7 @@ def health(username: str = Depends(authenticate_user)):
         "watcher_active": True,
         "watcher_status": WATCHER_STATUS,
         "raw_data_files": sorted(
-            [f.name for f in RAW_DIR.iterdir() if f.is_file() and f.suffix.lower() in (".cdf", ".mzml", ".xms", ".raw", ".wiff", ".d")]
+            [f.name for f in RAW_DIR.iterdir() if f.is_file() and f.suffix.lower() in (".cdf", ".mzml", ".xms", ".sms", ".raw", ".wiff", ".d", ".ch")]
         ),
         "processed_files": sorted([f.name for f in PROC_DIR.glob("*.json")]),
     }
@@ -1950,7 +1950,8 @@ def watch_raw_data_folder():
         try:
             raw_files = (list(RAW_DIR.glob("*.cdf")) + list(RAW_DIR.glob("*.mzML")) + list(RAW_DIR.glob("*.CDF")) +
                          list(RAW_DIR.glob("*.xms")) + list(RAW_DIR.glob("*.XMS")) +
-                         list(RAW_DIR.glob("*.sms")) + list(RAW_DIR.glob("*.SMS")))
+                         list(RAW_DIR.glob("*.sms")) + list(RAW_DIR.glob("*.SMS")) +
+                         list(RAW_DIR.glob("*.ch")) + list(RAW_DIR.glob("*.CH")))
             
             for path in raw_files:
                 sample_id = path.stem
