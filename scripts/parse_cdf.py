@@ -14,6 +14,23 @@ from scipy import sparse
 from scipy.signal import find_peaks
 from scipy.sparse.linalg import spsolve
 
+# Patch pyteomics MzML._handle_binary to avoid ValueError: The truth value of an empty array is ambiguous on empty binary arrays
+try:
+    import pyteomics.mzml
+    old_handle_binary = pyteomics.mzml.MzML._handle_binary
+    def patched_handle_binary(self, info, **kwargs):
+        if 'binary' in info:
+            binary = info['binary']
+            if isinstance(binary, np.ndarray):
+                if binary.size == 0:
+                    info['binary'] = b''
+            elif hasattr(binary, '__len__') and len(binary) == 0:
+                info['binary'] = b''
+        return old_handle_binary(self, info, **kwargs)
+    pyteomics.mzml.MzML._handle_binary = patched_handle_binary
+except Exception:
+    pass
+
 
 def load_cdf(filepath: str) -> tuple[np.ndarray, np.ndarray, dict]:
     """Load retention time and intensity arrays from an AIA/ANDI .cdf chromatogram."""
