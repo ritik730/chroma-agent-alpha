@@ -615,7 +615,7 @@ def detect_peaks(rt: np.ndarray, corrected: np.ndarray,
     for i, idx in enumerate(indices):
         left = int(props["left_bases"][i])
         right = int(props["right_bases"][i])
-        area = float(np.trapezoid(y=corrected[left : right + 1], x=rt[left : right + 1]))
+        area = float(np.trapezoid(y=corrected[left : right + 1].clip(min=0), x=rt[left : right + 1]))
         peaks.append({
             "peak_index": int(idx),
             "retention_time": round(float(rt[idx]), 4),

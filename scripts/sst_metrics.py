@@ -91,7 +91,7 @@ def calculate_theoretical_plates(rt: np.ndarray, intensity: np.ndarray,
         return 0
         
     plates = 5.54 * (t_apex / w_05) ** 2
-    return int(round(plates))
+    return int(round(min(1000000.0, plates)))
 
 
 def calculate_resolution(peak1: dict, peak2: dict) -> float:

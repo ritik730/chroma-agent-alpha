@@ -434,6 +434,7 @@ def deconvolve_peaks(peaks_data: dict) -> dict:
             h = p["peak_height_mAU"]
             a = p["peak_area_mAU"]
             plates = int(round(2.0 * np.pi * (t_apex * h / a) ** 2)) if a > 0 else 0
+            plates = min(1000000, plates)
         sn = sst_metrics.calculate_signal_to_noise(intensity_array, p["peak_height_mAU"], peak_regions)
         
         resolution = 0.0
