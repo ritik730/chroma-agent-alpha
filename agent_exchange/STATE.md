@@ -16,7 +16,7 @@
 - **GNN Deconvolution**: ✓ DONE — 1D GCN node classifier + EMG fitting in [scripts/gnn_deconv.py](file:///C:/chroma-agent-alpha/scripts/gnn_deconv.py) (reduces overlap errors by 46.1% to 48.8% in under 12 seconds).
 - **Dashboard Control Center**: ✓ DONE — Built in [scripts/dashboard.html](file:///C:/chroma-agent-alpha/scripts/dashboard.html).
 - **zarr + lamindb FAIR Layer**: ✓ DONE — Data lineage database registry verified via [scripts/test_real_data_pipeline.py](file:///C:/chroma-agent-alpha/scripts/test_real_data_pipeline.py).
-- **SLAS Manuscript**: ✓ POLISHED — Draft Complete at [SLAS_Technology_Manuscript_Draft.md](file:///C:/Users/yaduv/Desktop/PhD%20Roadmap/01_Manuscripts_and_Reports/SLAS_Technology_Manuscript_Draft.md).
+- **Analytical Chemistry manuscript**: ✓ POLISHED — Draft Complete at [Analytical_Chemistry_Manuscript_Draft.md](file:///C:/Users/yaduv/Desktop/PhD%20Roadmap/01_Manuscripts_and_Reports/Analytical_Chemistry_Manuscript_Draft.md).
 - **PhD Application Materials**: ✓ IN PROGRESS — Research proposal and strategy roadmap drafted at [phd_research_pitch_and_roadmap.md](file:///C:/Users/yaduv/Desktop/PhD%20Roadmap/02_Strategy_and_Deadlines/phd_research_pitch_and_roadmap.md).
 
 ## Running Backend Services

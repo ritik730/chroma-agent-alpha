@@ -62,6 +62,11 @@ PROPRIETARY_EXTENSIONS = (
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    try:
+        import watchdog
+        watchdog.ensure_services_running()
+    except Exception as e:
+        print(f"[WATCHDOG ERROR] Failed to run services check: {e}")
     start_folder_watcher()
     yield
 
@@ -771,6 +776,12 @@ def run_match(req: MatchRequest, username: str = Depends(authenticate_user)):
     """
     Run spectral_match.py on deconvolved or raw peaks JSON.
     """
+    try:
+        import watchdog
+        watchdog.ensure_services_running()
+    except Exception as e:
+        print(f"[WATCHDOG ERROR] Pre-flight service check failed: {e}")
+
     req.sample_id = sanitize_sample_id(req.sample_id)
     # Prefer deconvolved peaks if they exist
     input_file = PROC_DIR / f"{req.sample_id}_deconvolved.json"
@@ -1784,6 +1795,12 @@ def export_excel(
 @app.post("/run/full_pipeline")
 def run_full_pipeline(req: ParseRequest, username: str = Depends(authenticate_user)):
     """Run the full pipeline: parse_cdf → gnn_deconv → spectral_match in sequence."""
+    try:
+        import watchdog
+        watchdog.ensure_services_running()
+    except Exception as e:
+        print(f"[WATCHDOG ERROR] Pre-flight service check failed: {e}")
+
     req.file = sanitize_filename(req.file)
     req.file = check_and_convert_proprietary_file(req.file)
     # Stage 1: Parse CDF
@@ -1842,14 +1859,14 @@ def run_full_pipeline(req: ParseRequest, username: str = Depends(authenticate_us
             try:
                 result = subprocess.run(
                     [PYTHON, str(SCRIPTS_DIR / "spectral_match.py"), str(match_input)],
-                    capture_output=True, text=True, timeout=300, cwd=str(BASE_DIR)
+                    capture_output=True, text=True, timeout=900, cwd=str(BASE_DIR)
                 )
                 if result.returncode == 0:
                     stages_completed.append("match")
                     WATCHER_STATUS["stages_completed"] = ["parse", "deconv", "match"]
                     WATCHER_STATUS["stage"] = "enriching"
             except subprocess.TimeoutExpired:
-                print("[FULL PIPELINE] Matching timed out after 300s.")
+                print("[FULL PIPELINE] Matching timed out after 900s.")
                 pass
 
         # Enrich
@@ -1993,7 +2010,7 @@ def run_autonomous_pipeline(file_path: Path, sample_id: str, currently_processin
         print(f"[AUTONOMOUS RUN] Step 3/4: Spectral Similarity Matching (matchms) on {sample_id}")
         subprocess.run(
             [PYTHON, str(SCRIPTS_DIR / "spectral_match.py"), str(match_input)],
-            capture_output=True, text=True, timeout=300, cwd=str(BASE_DIR)
+            capture_output=True, text=True, timeout=900, cwd=str(BASE_DIR)
         )
         
         WATCHER_STATUS["stages_completed"].append("match")

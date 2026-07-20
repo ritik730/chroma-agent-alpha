@@ -18,7 +18,7 @@
 | **Name** | Devendra Kataria |
 | **Contact** | ritikkataria1310@gmail.com \| 7017390623 \| Moradabad, UP, India |
 | **LinkedIn** | [Devendra Kataria on LinkedIn](https://www.linkedin.com/in/devendra-kataria/) |
-| **Education** | BSc Hons Chemistry (80%), MSc Chemistry (82% aggregate) — TMU, Moradabad |
+| **Education** | BSc Hons Chemistry (80%), MSc Chemistry (80% aggregate) — TMU, Moradabad |
 | **Identity** | *"I don't run the machines. I build the brains that analyze their telemetry."* Analytical Chemist & Informatics Researcher. |
 | **Role** | Developer of Chroma-Agent-Alpha \| Content & Creative Head |
 | **Work Experience** | Developer @ Chroma-Agent-Alpha (Lab Automation Framework) |
@@ -28,7 +28,7 @@
 | **Machine** | Dell Latitude 5300 · i5-8th Gen · 16GB RAM · No GPU · Windows 11 |
 | **Budget** | ₹500/month hard ceiling for all AI costs |
 | **PhD Target** | 2027 EU cohort (both Start of 2027 and Fall of 2027 intakes) — see Section 10 for full tracker |
-| **Key Constraint** | MSc (82%) meets basic thresholds for the Netherlands and UK CDTs, but German DAAD/highly competitive programs want 85%+. The *SLAS Technology* paper and public CHROMA GitHub repository are strictly required to compensate for this gap. |
+| **Key Constraint** | MSc (80%) meets basic thresholds for the Netherlands and UK CDTs, but German DAAD/highly competitive programs want 85%+. The *Analytical Chemistry* paper and public CHROMA GitHub repository are strictly required to compensate for this gap. |
 
 **Why this matters:** Every technical decision — model choice, budget allocation, pipeline design — serves two goals: (1) produce a working system worth publishing, and (2) demonstrate computational chemistry competence for PhD admission.
 
@@ -64,7 +64,7 @@ RAW DATA (.cdf / .mzML / .D / .RAW)
         ↓
 [T6] Polars ETL → summary tables → chroma-xlsx export
         ↓
-FAIR output (zarr + lamindb lineage) → SLAS manuscript
+FAIR output (zarr + lamindb lineage) → Analytical Chemistry manuscript
 ```
 
 ### What Makes It Novel
@@ -207,12 +207,12 @@ To stay under the **₹500/month** limit, a strict budget model is enforced:
 | **Spectral Matching** | **✓ DONE** | Implemented in [spectral_match.py](file:///C:/chroma-agent-alpha/spectral_match.py) with GNPS reference library. |
 | **FAIR Layer (Zarr / LaminDB)** | **✓ DONE** | Zarr v3 outputs and LaminDB lineage database tracking fully operational. Verified via [test_real_data_pipeline.py](file:///C:/chroma-agent-alpha/tests/test_real_data_pipeline.py). |
 | **GC-MS Modeler Blueprint** | **✓ DONE** | Dormant physical chromatogram modeler blueprint created in [gc_modeler.py](file:///C:/chroma-agent-alpha/scripts/gc_modeler.py). |
-| **SLAS Manuscript Draft** | **[/] IN PROGRESS** | Working title: *Agentic Orchestration for Automated Chromatography: A Tiered AI Framework for Lab 4.0 Telemetry*. Submission target: Oct 2026. |
+| **Analytical Chemistry manuscript Draft** | **[/] IN PROGRESS** | Working title: *Agentic Orchestration for Automated Chromatography: A Tiered AI Framework for Lab 4.0 Telemetry*. Submission target: Oct 2026. |
 | **PhD Application Materials** | **[/] IN PROGRESS** | Research proposal and roadmap drafted. PI outreach begins July 2026. |
 
 ---
 
-## 9. THE PAPER — SLAS TECHNOLOGY
+## 9. THE PAPER — Analytical Chemistry
 
 ### Angle & Focus
 Frame the analytical chemist as a **Digital/Dry-Lab Architect** who directs automated AI workflows instead of manually integrating peaks. CHROMA-AGENT-ALPHA is the core proof of concept.

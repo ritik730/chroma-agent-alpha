@@ -1,0 +1,121 @@
+BEGIN IONS
+TITLE=palmitic acid, trimethylsilyl ester
+RTINSECONDS=930.0
+RT_WINDOW_MIN=13.0
+RT_WINDOW_MAX=17.0
+COMPOUND_NAME=palmitic acid, trimethylsilyl ester
+COMPOUND_CLASS=acid
+73.0 100.0
+117.0 50.0
+147.0 20.0
+313.0 35.0
+328.0 15.0
+END IONS
+
+BEGIN IONS
+TITLE=stearic acid, trimethylsilyl ester
+RTINSECONDS=1090.0
+RT_WINDOW_MIN=16.0
+RT_WINDOW_MAX=19.5
+COMPOUND_NAME=stearic acid, trimethylsilyl ester
+COMPOUND_CLASS=acid
+73.0 100.0
+117.0 55.0
+147.0 22.0
+341.0 38.0
+356.0 12.0
+END IONS
+
+BEGIN IONS
+TITLE=glycerol, tris(trimethylsilyl) ether
+RTINSECONDS=470.0
+RT_WINDOW_MIN=7.0
+RT_WINDOW_MAX=9.5
+COMPOUND_NAME=glycerol, tris(trimethylsilyl) ether
+COMPOUND_CLASS=alcohol
+73.0 100.0
+103.0 40.0
+147.0 65.0
+205.0 45.0
+END IONS
+
+BEGIN IONS
+TITLE=cholesterol, trimethylsilyl ether
+RTINSECONDS=1150.0
+RT_WINDOW_MIN=14.0
+RT_WINDOW_MAX=20.0
+COMPOUND_NAME=cholesterol, trimethylsilyl ether
+COMPOUND_CLASS=alcohol
+73.0 100.0
+129.0 35.0
+329.0 25.0
+368.0 60.0
+443.0 15.0
+458.0 30.0
+END IONS
+
+BEGIN IONS
+TITLE=lactic acid, bis(trimethylsilyl) derivative
+RTINSECONDS=250.0
+RT_WINDOW_MIN=3.8
+RT_WINDOW_MAX=5.5
+COMPOUND_NAME=lactic acid, bis(trimethylsilyl) derivative
+COMPOUND_CLASS=acid
+73.0 100.0
+117.0 40.0
+147.0 75.0
+191.0 30.0
+END IONS
+
+BEGIN IONS
+TITLE=benzoic acid, trimethylsilyl ester
+RTINSECONDS=1110.0
+RT_WINDOW_MIN=18.0
+RT_WINDOW_MAX=19.7
+COMPOUND_NAME=benzoic acid, trimethylsilyl ester
+COMPOUND_CLASS=acid
+73.0 100.0
+77.0 35.0
+105.0 50.0
+135.0 25.0
+179.0 15.0
+END IONS
+
+BEGIN IONS
+TITLE=phthalic acid, bis(trimethylsilyl) ester
+RTINSECONDS=990.0
+RT_WINDOW_MIN=15.5
+RT_WINDOW_MAX=19.7
+COMPOUND_NAME=phthalic acid, bis(trimethylsilyl) ester
+COMPOUND_CLASS=ester
+73.0 100.0
+104.0 45.0
+149.0 80.0
+295.0 20.0
+END IONS
+
+BEGIN IONS
+TITLE=linoleic acid, trimethylsilyl ester
+RTINSECONDS=1160.0
+RT_WINDOW_MIN=16.0
+RT_WINDOW_MAX=19.7
+COMPOUND_NAME=linoleic acid, trimethylsilyl ester
+COMPOUND_CLASS=acid
+73.0 100.0
+117.0 45.0
+337.0 30.0
+352.0 10.0
+END IONS
+
+BEGIN IONS
+TITLE=oleic acid, trimethylsilyl ester
+RTINSECONDS=1000.0
+RT_WINDOW_MIN=15.0
+RT_WINDOW_MAX=17.5
+COMPOUND_NAME=oleic acid, trimethylsilyl ester
+COMPOUND_CLASS=acid
+73.0 100.0
+117.0 40.0
+339.0 35.0
+354.0 12.0
+END IONS

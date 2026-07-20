@@ -40,7 +40,7 @@ Spectral methods decompose matrices into principal components, transforming grap
 A chromatography run with overlapping peaks is modeled as an undirected graph $G = (V, E)$. Scan slices are represented as nodes $v_i \in V$, and edges $e_{ij} \in E$ connect temporally adjacent scans within a proximity threshold: $|t_i - t_j| < \theta_p$.
 
 *   **Adjacency Matrix ($\mathbf{A}$):**
-    $$A_{ij} = \begin{cases} 1 & \text{if } (v_i, v_j) \in E \\ 0 & \text{otherwise} \end{cases}$$
+    $$A_{ij} = \begin{cases} 1 & \text{if } (v_i, v_j) \in E \\\\ 0 & \text{otherwise} \end{cases}$$
 *   **Degree Matrix ($\mathbf{D}$):** A diagonal matrix representing the number of connections for each node:
     $$D_{ii} = d_i = \sum_{j=1}^n A_{ij}$$
 *   **Unnormalized Graph Laplacian ($\mathbf{L}$):** Represents the discrete Laplace operator on graphs:
@@ -51,7 +51,7 @@ A chromatography run with overlapping peaks is modeled as an undirected graph $G
 *   **Symmetric Normalized Graph Laplacian ($\mathbf{L}_{\text{sym}}$):** Normalizes the node degrees to prevent scaling explosions:
     $$\mathbf{L}_{\text{sym}} = \mathbf{D}^{-1/2} \mathbf{L} \mathbf{D}^{-1/2} = \mathbf{I} - \mathbf{D}^{-1/2} \mathbf{A} \mathbf{D}^{-1/2}$$
     The elements are:
-    $$(\mathbf{L}_{\text{sym}})_{ij} = \begin{cases} 1 & \text{if } i = j \text{ and } d_i \neq 0 \\ -\frac{1}{\sqrt{d_i d_j}} & \text{if } (v_i, v_j) \in E \\ 0 & \text{otherwise} \end{cases}$$
+    $$(\mathbf{L}_{\text{sym}})_{ij} = \begin{cases} 1 & \text{if } i = j \text{ and } d_i \neq 0 \\\\ -\frac{1}{\sqrt{d_i d_j}} & \text{if } (v_i, v_j) \in E \\\\ 0 & \text{otherwise} \end{cases}$$
     The eigenvalues of $\mathbf{L}_{\text{sym}}$ are bounded within the range $[0, 2]$.
 
 ### 2. Graph Convolutional Networks (GCN) Propagation Math
@@ -125,7 +125,7 @@ where $y_i$ is the raw signal, $z_i$ is the estimated baseline, $\lambda$ is the
 
 *   **Asymmetric Weight Iteration:**
     We initialize $w_i = 1.0$ for all $i$. After solving the linear system to find $\mathbf{z}$, we update the weights:
-    $$w_i = \begin{cases} p & \text{if } y_i > z_i \\ 1-p & \text{if } y_i \le z_i \end{cases}$$
+    $$w_i = \begin{cases} p & \text{if } y_i > z_i \\\\ 1-p & \text{if } y_i \le z_i \end{cases}$$
     Setting $p = 0.01$ penalizes positive deviations (the chromatography peaks) very lightly, forcing the baseline $\mathbf{z}$ to fit only the valleys (noise floor) of the raw signal. We repeat this solve-update loop exactly 10 times to achieve convergence.
 
 ---
@@ -158,3 +158,11 @@ Understanding algorithm complexity is essential to deploy data processing pipeli
         $$|i - j| \le w$$
     *   *Time & Space Complexity:* $O(N \cdot w)$.
     *   *Performance Gain:* Shrinks computation matrix from $3.24 \times 10^8$ to $1.5 \times 10^4$ operations. Execution speed is cut to **110ms** (a 300x speedup), preserving high-alignment accuracy.
+
+### 4. Parallelized Batch Querying (Spectral Matching)
+*   **Sequential Batch Querying (Naive):** Running matching queries for $B$ batches of size $S$ sequentially scales as:
+    *   *Time Complexity:* $\mathcal{O}(B \cdot T_{\text{RTT}})$
+    where $T_{\text{RTT}}$ is the network round-trip time plus LLM token generation time (typically 5 to 10 seconds per batch). For $B = 17$ batches, this takes $17 \times 9\text{s} \approx 153\text{ seconds}$ (over 2.5 minutes), which bottlenecks Stage 3 and locks FastAPI worker threads.
+*   **Parallel ThreadPoolExecutor Querying (Implemented):** Running $B$ batches concurrently using a worker pool of size $W \approx B$:
+    *   *Time Complexity:* $\mathcal{O}\left( \frac{B}{W} \cdot T_{\text{RTT}} \right) \approx \mathcal{O}(T_{\text{RTT}})$
+    *   *Performance Gain:* Dispatches all 17 queries concurrently. Since the local proxy load-balances across 23 rotated developer accounts, the aggregate rate limit (345 RPM) prevents throttling. Total matching time is cut from **153 seconds** to **35 seconds** (a 4x speedup).

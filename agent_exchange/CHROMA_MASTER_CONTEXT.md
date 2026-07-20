@@ -10,10 +10,10 @@
 | :--- | :--- |
 | **Project** | CHROMA-AGENT-ALPHA |
 | **Goal** | Vendor-independent AI-driven ETL for raw chromatography data |
-| **Operator** | [Devendra Kataria](https://www.linkedin.com/in/devendra-kataria/) / MSc Chemistry 82% / India |
+| **Operator** | [Devendra Kataria](https://www.linkedin.com/in/devendra-kataria/) / MSc Chemistry 80% / India |
 | **PhD Target** | 2027 EU cohort — TV-L E13 (Germany) or CAO (Netherlands) |
 | **Budget** | ₹500/month hard cap |
-| **Paper Target** | SLAS Technology — submit before Oct 2026 |
+| **Paper Target** | Analytical Chemistry — submit before Oct 2026 |
 | **Working Title** | *Agentic Orchestration for Automated Chromatography: A Tiered AI Framework for Lab 4.0 Telemetry* |
 
 ---
@@ -35,7 +35,7 @@ RAW DATA (.cdf / .mzML / .D / .RAW)
         ↓
 [T5] spectral_match.py → matchms spectral matching → compound ID
         ↓
-[T6] data_store.py → Polars ETL + FAIR output (zarr + lamindb lineage) → SLAS manuscript
+[T6] data_store.py → Polars ETL + FAIR output (zarr + lamindb lineage) → Analytical Chemistry manuscript
 ```
 
 ---
@@ -52,7 +52,7 @@ RAW DATA (.cdf / .mzML / .D / .RAW)
 | **matchms spectral matching** | **✓ DONE** | Claude Code |
 | **GNN deconvolution (torch-geometric)** | **✓ DONE** | Claude Code |
 | **zarr + lamindb FAIR layer** | **✓ DONE** | Claude Code |
-| **SLAS manuscript draft** | **✓ POLISHED** | Antigravity |
+| **Analytical Chemistry manuscript draft** | **✓ POLISHED** | Antigravity |
 | **PhD application materials** | **✓ PARTIAL** | Antigravity |
 
 ---
@@ -137,14 +137,14 @@ Both loops must PASS before any production commit.
 | **ETH AI Center** | Rate 5 | CHF 73k/yr | ⚠ competitive | P3 |
 | **MSCA Doctoral Network** | Fellowship | variable | ✓ | P1 |
 
-**Key gap:** 82% MSc meets NL/UK floors. German DAAD wants 85%+. Compensate via SLAS paper + CHROMA GitHub.
+**Key gap:** 80% MSc meets NL/UK floors. German DAAD wants 85%+. Compensate via Analytical Chemistry paper + CHROMA GitHub.
 
 ---
 
 ## 9. Critical Deadlines
 
 ```
-Jun 2026             ──► SLAS Technology manuscript submitted
+Jun 2026             ──► Analytical Chemistry manuscript submitted
 Jul - Aug 2026       ──► Screen rolling vacancies & initiate PI outreach (Start of 2027 Intake)
 Sept 15, 2026        ──► EPFL EDCH Portal Submission Deadline
 Oct 21, 2026         ──► DAAD Doctoral Fellowship Deadline (Germany)
@@ -161,7 +161,7 @@ Fall 2027            ──► Fall of 2027 PhD Intake program start
 **Chromatography:** Retention Time · mAU · Abundance · TIC · XIC · m/z · co-elution · Peak Deconvolution · ALS · SNIP · FAIR Data
 **ML/AI:** GNN · GCN · GAT · message passing · SHAP · UMAP · scaffold split · ECFP
 **System:** T1/T2/T3 · Ghost Runtime · Loop 1 · Loop 2 · Macro Brain · Micro Engine
-**PhD:** TV-L E13 · CAO · MSCA · IMRAD · SLAS Technology · DFG · promovendi
+**PhD:** TV-L E13 · CAO · MSCA · IMRAD · Analytical Chemistry · DFG · promovendi
 
 ---
 

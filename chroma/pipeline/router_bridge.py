@@ -51,6 +51,6 @@ def design_gnn_architecture(problem_desc: str) -> dict:
 
 def write_manuscript_section(section: str, content_notes: str) -> dict:
     """Antigravity: Write manuscript section (manual, budget-aware)."""
-    system = "You are a scientific writer for SLAS Technology journal. Write in formal academic English."
+    system = "You are a scientific writer for Analytical Chemistry journal. Write in formal academic English."
     prompt = f"Write the {section} section of the CHROMA-AGENT-ALPHA manuscript.\nNotes: {content_notes}"
     return ask("manuscript", prompt, system=system, max_tokens=4096)

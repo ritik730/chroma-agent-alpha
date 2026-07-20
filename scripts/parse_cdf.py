@@ -615,6 +615,11 @@ def detect_peaks(rt: np.ndarray, corrected: np.ndarray,
     for i, idx in enumerate(indices):
         left = int(props["left_bases"][i])
         right = int(props["right_bases"][i])
+        
+        # Ignore high-frequency noise spikes or electrical artifacts under 3 scan points wide
+        if (right - left) < 3:
+            continue
+            
         area = float(np.trapezoid(y=corrected[left : right + 1].clip(min=0), x=rt[left : right + 1]))
         peaks.append({
             "peak_index": int(idx),
@@ -761,6 +766,12 @@ def parse_cdf(filepath: str) -> dict:
 
 
 def main():
+    try:
+        import watchdog
+        watchdog.ensure_services_running()
+    except Exception as e:
+        print(f"[WATCHDOG ERROR] Could not run service check: {e}")
+
     if len(sys.argv) < 2:
         cdf_dir = Path(r"C:\chroma-agent-alpha\raw_data")
         files = (list(cdf_dir.glob("*.cdf")) + list(cdf_dir.glob("*.CDF")) + 

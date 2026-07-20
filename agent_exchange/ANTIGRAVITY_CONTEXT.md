@@ -44,7 +44,7 @@ These tasks belong to you. Claude Code does NOT touch them.
 |---|---|---|
 | Project architecture planning | Gemini free / Claude proxy | Markdown plan → hand to CC |
 | Ghost Runtime Loop 1 validation | Gemini free | PASS/FAIL + error log → hand to CC |
-| SLAS Technology manuscript drafting | Claude proxy (14 accounts) | Draft sections → ANTIGRAVITY.md |
+| Analytical Chemistry manuscript drafting | Claude proxy (14 accounts) | Draft sections → ANTIGRAVITY.md |
 | Professor outreach emails | Claude proxy | Email drafts → operator review |
 | Large document compilation (manifest, README) | Gemini free | Final .md files |
 | Deep semantic codebase indexing | Gemini free | Index map → planning context |
@@ -112,7 +112,7 @@ Container is ephemeral. Destroy after result. Never persist Ghost Runtime state.
 | Loop 2 PASS delta report | Log to ANTIGRAVITY.md, update pipeline status |
 | Loop 2 FAIL report | Redesign affected architecture if structural, else return to CC |
 | Validated JSON / CSV data | Use for manuscript Results section drafting |
-| SHAP / UMAP plot files | Embed in figure compilation for SLAS manuscript |
+| SHAP / UMAP plot files | Embed in figure compilation for Analytical Chemistry manuscript |
 | Git commit hash | Log in project changelog section of ANTIGRAVITY.md |
 | Infrastructure status update | Note for context — do NOT modify configs |
 
@@ -153,7 +153,7 @@ Signals you receive from Claude Code (read from `Claude_to_Antigravity/`):
 
 ---
 
-## MANUSCRIPT OWNERSHIP — SLAS TECHNOLOGY
+## MANUSCRIPT OWNERSHIP — Analytical Chemistry
 
 You own all manuscript sections. Claude Code supplies data only.
 
@@ -171,7 +171,7 @@ IMRAD STRUCTURE — YOUR RESPONSIBILITY:
   Discussion:   Low-code accessibility, data sovereignty, cost analysis
   References:   Vancouver format — CADET, PeakDetective, OpenMS, matchms, GNPS
 
-  SUBMIT TO: SLAS Technology — before Oct 2026
+  SUBMIT TO: Analytical Chemistry — before Oct 2026
 ```
 
 ---
@@ -191,7 +191,7 @@ MATERIALS TO GENERATE (use Claude proxy):
 
 KEY ANGLE: CHROMA = computational automation element (satisfies Liverpool CDT mandatory req)
            n8n orchestration = direct match to agentic AI lab paradigm (UvA, MSCA)
-           82% MSc + SLAS paper = compensates for German 85% DAAD threshold
+           80% MSc + Analytical Chemistry paper = compensates for German 85% DAAD threshold
 ```
 
 ---

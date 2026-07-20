@@ -105,29 +105,33 @@ def test_agilent_ch_ingestion():
     print("[TEST] Running Agilent .ch binary parsing verification...")
     
     # Create mock Agilent .ch bytes
-    # Version signature (big-endian 179)
-    version = 179
-    # Start time = 1.0 min
-    start_time = 1.0
-    # End time = 10.0 min
-    end_time = 10.0
-    # Number of points = 100
-    num_points = 100
+    # Version signature "81" (Pascal string: length 2, chars "81")
+    # Start time = 60000.0 ms (1.0 min)
+    start_time_ms = 60000.0
+    # End time = 600000.0 ms (10.0 min)
+    end_time_ms = 600000.0
     # Scaling factor = 2.0
     scale = 2.0
+    # Intercept = 0.0
+    intercept = 0.0
     
     # Build header bytes (at least 6144 bytes)
     header = bytearray(6144)
-    struct.pack_into(">H", header, 0, version)
-    struct.pack_into(">f", header, 282, start_time)
-    struct.pack_into(">f", header, 286, end_time)
-    struct.pack_into(">I", header, 564, num_points)
-    struct.pack_into(">d", header, 580, scale)
+    header[0] = 2       # Pascal string length
+    header[1] = 0x38    # '8'
+    header[2] = 0x31    # '1'
     
-    # Data block: start with an absolute value 1000
-    # followed by 99 deltas of +10
+    struct.pack_into(">f", header, 282, start_time_ms)
+    struct.pack_into(">f", header, 286, end_time_ms)
+    struct.pack_into(">d", header, 636, intercept)
+    struct.pack_into(">d", header, 644, scale)
+    
+    # Data block: 1 segment starting with sync byte 0x10, length 100, 
+    # followed by first delta 1000 and 99 deltas of 10
     data = bytearray()
-    data.extend(struct.pack(">i", 1000))
+    data.append(0x10) # Sync byte
+    data.append(100)  # Segment length
+    data.extend(struct.pack(">h", 1000))
     for _ in range(99):
         # standard 16-bit delta
         data.extend(struct.pack(">h", 10))

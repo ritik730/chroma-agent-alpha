@@ -63,7 +63,7 @@ def calculate_tailing_factor(rt: np.ndarray, intensity: np.ndarray,
         return 1.0
         
     tailing_factor = w_05 / (2.0 * f)
-    return round(float(tailing_factor), 3)
+    return round(float(max(0.5, min(5.0, tailing_factor))), 3)
 
 
 def calculate_theoretical_plates(rt: np.ndarray, intensity: np.ndarray, 

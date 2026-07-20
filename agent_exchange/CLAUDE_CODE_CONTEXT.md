@@ -217,7 +217,7 @@ Signals you receive from Antigravity (read from `Antigravity_to_Claude/`):
 ## 7. WHAT YOU NEVER DO
 
 ```
-✗ Write or edit SLAS Technology manuscript sections
+✗ Write or edit Analytical Chemistry manuscript sections
 ✗ Draft professor outreach emails or PhD application materials
 ✗ Compile large documentation (README, manifests) — Antigravity domain
 ✗ Run Ghost Runtimes (Loop 1) — that is Antigravity

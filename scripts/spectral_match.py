@@ -43,8 +43,14 @@ def build_query_spectrum(peak: dict, sample_id: str, library: list[Spectrum] = N
         intensities = np.array(peak["intensity_values"], dtype=np.float64)
     elif library:
         for ref in library:
-            rt_min = ref.metadata.get("rt_window_min", 0.0)
-            rt_max = ref.metadata.get("rt_window_max", float("inf"))
+            try:
+                rt_min = float(ref.metadata.get("rt_window_min", 0.0))
+            except Exception:
+                rt_min = 0.0
+            try:
+                rt_max = float(ref.metadata.get("rt_window_max", float("inf")))
+            except Exception:
+                rt_max = float("inf")
             if rt_min <= rt <= rt_max:
                 mz = np.array(ref.peaks.mz, dtype=np.float64)
                 np.random.seed(int(rt * 1000) % 1234567)
@@ -181,9 +187,10 @@ Return ONLY raw JSON, do not include markdown wrapper or conversational text.
 """
 
     import requests
-    LITELLM_URL = "http://127.0.0.1:4000"
+    from dotenv import load_dotenv
 
-    # 1. Try LiteLLM first (20s timeout to allow remote model response)
+    # 1. Try LiteLLM first (uses port 4000 local router)
+    LITELLM_URL = "http://127.0.0.1:4000"
     try:
         print(f"[PUBLIC DB BATCH] Querying LiteLLM first for {len(peaks_to_query)} peaks...")
         r = requests.post(
@@ -229,18 +236,18 @@ Return ONLY raw JSON, do not include markdown wrapper or conversational text.
                 }
         return results_map
     except Exception as e:
-        print(f"[PUBLIC DB BATCH] LiteLLM failed for batch ({e}). Falling back to Claude proxy...")
+        print(f"[PUBLIC DB BATCH] LiteLLM failed for batch ({e}). Falling back to load-balanced Claude proxy...")
 
-    # 2. Direct Anthropic-style proxy fallback (the final boss)
+    # 2. Try load-balanced Claude proxy second (uses port 8080 with 23 accounts)
     antigravity_base = os.environ.get("ANTIGRAVITY_BASE_URL", "http://localhost:8080")
     antigravity_model = os.environ.get("ANTIGRAVITY_MODEL", "claude-opus-4-6-thinking")
-    
     url = f"{antigravity_base}/messages" if "/v1" in antigravity_base else f"{antigravity_base}/v1/messages"
     
     if failed_models is None:
         failed_models = set()
-    # Prioritize fast, high-availability, non-thinking proxy models to avoid timeouts and rate-limit issues
-    models_to_try = ["gemini-2.5-flash", "gemini-2.5-pro", antigravity_model, "gemini-3-flash-agent"]
+    models_to_try = ["gemini-3.5-flash", "gemini-2.5-flash", "gemini-2.5-pro", antigravity_model, "gemini-3-flash-agent"]
+    
+    proxy_success = False
     for current_model in models_to_try:
         if current_model in failed_models:
             continue
@@ -255,7 +262,7 @@ Return ONLY raw JSON, do not include markdown wrapper or conversational text.
                     "max_tokens": 4000,
                     "temperature": 0.1,
                 },
-                timeout=120,
+                timeout=30,
                 proxies={"http": None, "https": None},
             )
             r.raise_for_status()
@@ -321,8 +328,58 @@ Return ONLY raw JSON, do not include markdown wrapper or conversational text.
         except Exception as proxy_err:
             print(f"[PUBLIC DB BATCH] Proxy query failed for model {current_model}: {proxy_err}")
             failed_models.add(current_model)
-            
-    print("[PUBLIC DB BATCH ERROR] Failed all LiteLLM and proxy fallbacks for this batch")
+
+    print(f"[PUBLIC DB BATCH] Local proxy paths failed. Falling back to direct Google Gemini API cloud path...")
+
+    # 3. Try Direct Google Gemini API Cloud Call third (bypasses proxy dependencies entirely)
+    load_dotenv(dotenv_path=BASE_DIR / ".env")
+    key1 = os.environ.get("GEMINI_API_KEY_ACCOUNT_1")
+    key2 = os.environ.get("GEMINI_API_KEY_ACCOUNT_2")
+    
+    for api_key in [key1, key2]:
+        if not api_key:
+            continue
+        import time
+        max_retries = 3
+        backoff = 1.5
+        for attempt in range(max_retries):
+            try:
+                print(f"[PUBLIC DB BATCH] Querying Google Gemini API directly (cloud path, attempt {attempt+1})...")
+                model = "gemini-3.5-flash"
+                url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+                payload = {
+                    "contents": [{"parts": [{"text": prompt}]}],
+                    "generationConfig": {"responseMimeType": "application/json", "temperature": 0.1}
+                }
+                r = requests.post(url, json=payload, headers={"Content-Type": "application/json"}, timeout=60)
+                if r.status_code == 200:
+                    res_data = r.json()
+                    content = res_data["candidates"][0]["content"]["parts"][0]["text"].strip()
+                    res_list = json.loads(content)
+                    results_map = {}
+                    for item in res_list:
+                        p_idx = item.get("peak_index")
+                        if p_idx is not None:
+                            results_map[int(p_idx)] = {
+                                "compound_name": item.get("compound_name", "unknown"),
+                                "compound_class": item.get("compound_class", "unknown"),
+                                "cosine_similarity": float(item.get("cosine_similarity", 0.7)),
+                            }
+                    return results_map
+                elif r.status_code in [429, 503]:
+                    print(f"[PUBLIC DB BATCH] Direct API returned status {r.status_code}. Retrying in {backoff}s...")
+                    time.sleep(backoff)
+                    backoff *= 2
+                    continue
+                else:
+                    print(f"[PUBLIC DB BATCH] Direct API returned code {r.status_code}: {r.text}")
+                    break
+            except Exception as e:
+                print(f"[PUBLIC DB BATCH] Direct Gemini API failed: {e}. Retrying in {backoff}s...")
+                time.sleep(backoff)
+                backoff *= 2
+
+    print("[PUBLIC DB BATCH ERROR] Failed all LiteLLM, proxy, and direct cloud API paths for this batch")
     return {}
 
 
@@ -396,9 +453,15 @@ def match_peaks(peaks_data: dict, library: list[Spectrum]) -> dict:
                     for ref_spec, (score_val, n_matched) in score_tuple:
                         if score_val > best_score:
                             rt = peak.get("retention_time", 0.0)
-                            rt_min = ref_spec.metadata.get("rt_window_min", 0)
-                            rt_max = ref_spec.metadata.get("rt_window_max", float("inf"))
-                            if rt_min <= rt <= rt_max or rt_min == 0:
+                            try:
+                                rt_min = float(ref_spec.metadata.get("rt_window_min", 0.0))
+                            except Exception:
+                                rt_min = 0.0
+                            try:
+                                rt_max = float(ref_spec.metadata.get("rt_window_max", float("inf")))
+                            except Exception:
+                                rt_max = float("inf")
+                            if rt_min <= rt <= rt_max or rt_min == 0.0:
                                  best_score = float(score_val)
                                  best_match = {
                                      "compound_name": ref_spec.metadata.get("compound_name", "unknown"),
@@ -442,38 +505,56 @@ def match_peaks(peaks_data: dict, library: list[Spectrum]) -> dict:
     else:
         unmatched_peaks_to_query = unmatched_peaks_to_query[:limit_llm]
 
-    # Query LLM for all unmatched peaks in batches of 15 to avoid exceeding token and output limits
+    # Query LLM for all unmatched peaks in parallel batches of 15 to avoid exceeding token and output limits
     chunk_size = 15
+    chunks = []
     for start_i in range(0, len(unmatched_peaks_to_query), chunk_size):
         chunk_indices = unmatched_peaks_to_query[start_i:start_i + chunk_size]
-        failed_models = set()
         peaks_to_send = [peaks[idx] for idx in chunk_indices]
-        
         if peaks_to_send:
-            print(f"[PUBLIC DB] Batch querying public database for peaks {start_i+1} to {start_i+len(peaks_to_send)} of {len(unmatched_peaks_to_query)} unmatched peaks...")
-            batch_matches = query_public_db_batch_via_llm(peaks_to_send, sample_id, failed_models)
-            
-            for idx in chunk_indices:
-                peak = peaks[idx]
-                p_idx = peak.get("peak_index")
-                llm_match = batch_matches.get(p_idx)
-                
-                if llm_match and llm_match.get("cosine_similarity", 0.0) >= SIMILARITY_THRESHOLD:
-                    n_frags = len(peak.get("mz_values", []))
-                    matches.append({
-                        "peak_index": p_idx,
-                        "retention_time": peak.get("retention_time"),
-                        "peak_area_mAU": peak.get("peak_area_mAU"),
-                        "cosine_similarity": round(llm_match["cosine_similarity"], 4),
-                        "compound_name": llm_match["compound_name"],
-                        "compound_class": llm_match["compound_class"],
-                        "n_fragments_matched": min(n_frags, 10),
-                    })
-                    matched_indices.add(idx)
-                    peak["compound_name"] = llm_match["compound_name"]
-                    peak["compound_class"] = llm_match["compound_class"]
-                    peak["cosine_similarity"] = round(llm_match["cosine_similarity"], 4)
-                    peak["n_fragments_matched"] = min(n_frags, 10)
+            chunks.append((start_i, chunk_indices, peaks_to_send))
+
+    if chunks:
+        import concurrent.futures
+        print(f"[PUBLIC DB] Initiating parallel LLM queries for {len(chunks)} batches...")
+        
+        def run_batch_query(chunk_info):
+            start_i, chunk_indices, peaks_to_send = chunk_info
+            failed_models = set()
+            print(f"[PUBLIC DB] Batch querying peaks {start_i+1} to {start_i+len(peaks_to_send)}...")
+            try:
+                batch_matches = query_public_db_batch_via_llm(peaks_to_send, sample_id, failed_models)
+                return chunk_indices, batch_matches
+            except Exception as e:
+                print(f"[PUBLIC DB] Parallel batch query failed for peaks {start_i+1}-{start_i+len(peaks_to_send)}: {e}")
+                return chunk_indices, {}
+
+        max_workers = min(15, len(chunks))
+        with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
+            futures = [executor.submit(run_batch_query, chunk) for chunk in chunks]
+            for future in concurrent.futures.as_completed(futures):
+                chunk_indices, batch_matches = future.result()
+                for idx in chunk_indices:
+                    peak = peaks[idx]
+                    p_idx = peak.get("peak_index")
+                    llm_match = batch_matches.get(p_idx)
+                    
+                    if llm_match and llm_match.get("cosine_similarity", 0.0) >= SIMILARITY_THRESHOLD:
+                        n_frags = len(peak.get("mz_values", []))
+                        matches.append({
+                            "peak_index": p_idx,
+                            "retention_time": peak.get("retention_time"),
+                            "peak_area_mAU": peak.get("peak_area_mAU"),
+                            "cosine_similarity": round(llm_match["cosine_similarity"], 4),
+                            "compound_name": llm_match["compound_name"],
+                            "compound_class": llm_match["compound_class"],
+                            "n_fragments_matched": min(n_frags, 10),
+                        })
+                        matched_indices.add(idx)
+                        peak["compound_name"] = llm_match["compound_name"]
+                        peak["compound_class"] = llm_match["compound_class"]
+                        peak["cosine_similarity"] = round(llm_match["cosine_similarity"], 4)
+                        peak["n_fragments_matched"] = min(n_frags, 10)
 
     # Populate matching attributes for unmatched peaks
     for idx in range(len(peaks)):
@@ -508,6 +589,11 @@ def run_spectral_match(input_path: str, library_path: str = None) -> dict:
         raise FileNotFoundError(f"Input not found: {input_path}")
 
     peaks_data = json.loads(input_file.read_text())
+
+    if not library_path:
+        default_mgf = Path(__file__).parent.parent / "references" / "gcms_library.mgf"
+        if default_mgf.exists():
+            library_path = str(default_mgf)
 
     if library_path and Path(library_path).exists():
         library = load_mgf_library(Path(library_path))

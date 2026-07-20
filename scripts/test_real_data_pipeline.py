@@ -81,7 +81,7 @@ def run_stage_pipeline(file_path: Path):
     
     return sample_id, str(file_path)
 
-def test_quantification_and_calibration(sample_id: str, file_path: str):
+def run_quantification_and_calibration(sample_id: str, file_path: str):
     print(f"\n--- Testing Quantification & Calibration for {sample_id} ---")
     
     # Custom calibration mapping parameters
@@ -165,8 +165,8 @@ def main():
     varian_id, varian_path = run_stage_pipeline(VARIAN_FILE)
     
     # Test quantification and calibration for both
-    test_quantification_and_calibration(agilent_id, agilent_path)
-    test_quantification_and_calibration(varian_id, varian_path)
+    run_quantification_and_calibration(agilent_id, agilent_path)
+    run_quantification_and_calibration(varian_id, varian_path)
     
     # Verify both exist in Zarr database
     verify_zarr_multisample()

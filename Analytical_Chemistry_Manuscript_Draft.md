@@ -1,10 +1,10 @@
-# Distributed Software Architecture for Automated Chromatography: Multi-Agent Ingestion, Graph Neural Network Deconvolution, and Metadata Provenance
+# Graph Neural Network-Based Peak Deconvolution and Telemetry for Automated Gas Chromatography-Mass Spectrometry
 
 **Authors**: Devendra Kataria¹\*  
 ¹ Department of Chemistry, Teerthanker Mahaveer University, Moradabad, Uttar Pradesh, 244001, India  
 \* Corresponding author: ritikkataria1310@gmail.com  
 
-**Target Journal**: SLAS Technology  
+**Target Journal**: Analytical Chemistry  
 **Target Submission**: October 2026  
 **Running Title**: GNN Chromatography Deconvolution  
 
@@ -18,8 +18,10 @@
 ## Abstract
 Automated chemistry laboratories require reliable, vendor-independent data pipelines to enable high-throughput autonomous discovery. However, standard workflows remain bottlenecked by manual file conversion and subjective parameter tuning. Here, we present CHROMA-AGENT-ALPHA, an open-source analytical telemetry engine integrated into laboratory automation networks. The system features a dual-agent configuration that separates high-level schema validation from local script execution, operating on standard low-compute desktop hardware under a strict API budget (under ₹500/month). Using an automated directory-watching daemon and n8n orchestration, the pipeline handles real-time ingestion of proprietary raw instrument folders (converting Agilent and Thermo formats via ProteoWizard msconvert) alongside native pure-Python parsing of Varian binary byte-streams. The pipeline automates baseline correction via Asymmetric Least Squares (ALS), peak integration under chromatographic System Suitability Testing (SST) parameters, and multi-sample alignment via downsampled Dynamic Time Warping (DTW). Overlapping peaks are resolved using a hybrid Graph Convolutional Network (GCN) and Exponentially Modified Gaussian (EMG) deconvolution scheme, reducing double-counting integration errors by 46.1% to 48.8% in under 12 seconds. Quantitative coordinates are automatically stored in chunked Zarr v3 arrays and registered in a local LaminDB database to enforce FAIR data standards. This framework provides an end-to-end telemetry and automated data lifecycle platform for self-driving laboratories.
 
-## 1. Introduction
+## INTRODUCTION
 The emergence of self-driving laboratories (SDLs) has dramatically accelerated chemical reaction screening and molecular discovery. However, the high-throughput generation of analytical data has shifted the bottleneck from physical synthesis to data processing and curation. Gas chromatography-mass spectrometry (GC-MS) and high-performance liquid chromatography (HPLC) instruments generate large volumes of raw, multi-dimensional telemetry. Currently, extracting quantitative metrics (like reaction yield and selectivity) requires researchers to manually export files, perform proprietary vendor-specific conversions, and subjectively tune peak-picking parameters. This manual intervention disrupts the automation loop of self-driving labs and prevents real-time, closed-loop feedback.
+
+A key challenge in machine learning-based peak curation is resolving shape-ambiguous wiggles at the limits of chemical detection. Prior deep learning frameworks, such as PeakDetective (Stancliffe and Patti, 2023), operate by extracting 1-minute Extracted Ion Chromatograms (EICs) and downsampling them to 60-point vectors, which are then compressed to 5-dimensional latent embeddings for isolated classification. While highly effective for distinct peak shapes, classifying EICs in isolation fails when baseline noise wiggles and low-abundance true peaks share identical shape profiles. CHROMA-AGENT-ALPHA resolves this limitation by mapping chromatography scans as a spatial-temporal graph, using Graph Convolutional Networks (GCN) to propagate co-elution neighborhood context. This enables accurate deconvolution and classification even when isolated shapes are indistinguishable.
 
 To address these challenges, we present an automated, vendor-independent analytical telemetry system. Rather than operating as a disconnected computational utility, our framework integrates directly with analytical instruments via active folder-watching daemons and n8n webhook triggers to automate the ingestion and parsing lifecycle. The validation and execution phases are supervised by a **dual-agent configuration** designed to operate under strict cost constraints. By dividing the system into an off-device cloud-based Validation Agent (handling schema verification, file integrity checks, and constraint validation) and a local Execution Agent (managing parsing scripts and local solver optimization), we catch high-level anomalies before launching heavy local calculations.
 
@@ -32,7 +34,9 @@ We designed the software under strict operational and infrastructure constraints
 
 ---
 
-## 2. Methods and System Architecture
+## EXPERIMENTAL SECTION
+
+### Methods and System Architecture
 
 ```mermaid
 graph TD
@@ -75,7 +79,7 @@ $$S = \sum_{i} w_i (y_i - z_i)^2 + \lambda \sum_{i} (\Delta^2 z_i)^2$$
 
 where $y_i$ is the raw intensity, $z_i$ is the baseline, $\Delta^2$ is the second-order difference operator, and $\lambda$ is a smoothness parameter (set between $10^3$ and $10^6$). The asymmetric weights $w_i$ are:
 
-$$w_i = \begin{cases} p & \text{if } y_i > z_i \\ 1-p & \text{if } y_i \le z_i \end{cases}$$
+$$w_i = \begin{cases} p & \text{if } y_i > z_i \\\\ 1-p & \text{if } y_i \le z_i \end{cases}$$
 
 We keep the asymmetry parameter $p$ between $0.001$ and $0.01$ so the baseline doesn't eat into the real peaks.
 3. **Peak Detection and Area Integration:** We use `scipy.signal.find_peaks` to identify peak boundaries. Once peak boundaries are identified, the pipeline calculates standard chromatographic **System Suitability Testing (SST)** metrics to assess column efficiency and signal quality prior to integration:
@@ -89,6 +93,8 @@ $$A = \sum_{i=1}^{n} \frac{y_{i-1} + y_i}{2} (x_i - x_{i-1})$$
 
    We set strict bounds to ensure we don't end up with negative areas.
 4. **GNN-Based Peak Deconvolution & Hybrid Curve Fitting:** Standard integration methods fail when peaks overlap, double-counting the shared signal area. We solve this by building a 1D temporal-spectral graph $G = (V, E)$ for each co-eluting region where scan steps are nodes $v_i \in V$ and edges $e_{ij} \in E$ connect adjacent time points. For a 2D mass spectrometry scan node $v_i$, the input node feature vector $\mathbf{h}_i^{(0)} \in \mathbb{R}^{D}$ represents the relative intensity distribution of the $D = 100$ most abundant $m/z$ channels, scaled to sum to $1.0$. For 1D FID chromatograms, this GCN deconvolution step is bypassed, and the overlapping peaks are resolved via direct non-linear EMG curve fitting.
+
+To validate deconvolution and curation performance against state-of-the-art benchmarks, we replicated the baseline PeakDetective architecture (Stancliffe and Patti, 2023). For this comparison, Extracted Ion Chromatograms (EICs) were generated in a 1-minute window around the target retention times, downsampled to 60 data points, normalized to a unit sum, and compressed using a convolutional autoencoder to extract 5-dimensional latent representations. These latent vectors, along with the calculated peak areas, were fed to a feed-forward neural network for classification.
    We introduce **Adaptive GNN Thresholding** to dynamically improve the GCN graph connectivity parameter (temporal proximity threshold $\theta_p$) based on local peak density, widths, and spectral similarity:
 
 $$\theta_p = \text{clip}\left(\bar{W}_{norm} \times 1.5 \times \frac{1}{\sqrt{K}} \times (1 - 0.25 C_{avg}), 0.1, 0.7\right)$$
@@ -170,10 +176,10 @@ We benchmarked both models on a test set of $600$ peak signals containing $40.0\
 
 The baseline "ground truth" and corrected areas were validated by preparing standard calibration curves from single-component injections of FAME and polymer additive standards. Raw overlapping peak areas were compared against the sum of individual standard injection areas to calculate the deconvolution error correction rate. To evaluate performance under local laptop constraints, the deconvolution was benchmarked on these datasets. The deconvolution of a typical 22-peak overlapping cluster (representing a graph with $N = 1,100$ nodes and $E = 3,960$ edges) took $11.4$ seconds on the Intel Core i5 CPU with zero GPU acceleration, showcasing local execution feasibility.
 
-### 3.3 Spectral Matching Accuracy
+### Spectral Matching Accuracy
 On a 30-component FAME mix chromatogram (`fame_mix_30.cdf`), the system identified **23 peaks** with 100% accuracy. The pipeline registered all coordinate files and Excel reports in LaminDB under unique tracking IDs.
 
-### 3.4 System Suitability and Multi-Sample Alignment Benchmarks
+### System Suitability and Multi-Sample Alignment Benchmarks
 System suitability calculations were validated on simulated peaks. For a mathematically perfect Gaussian peak (height: 100.0, RT: 5.0, width: 0.4), the tailing factor was computed as 1.013, and the theoretical plate count was 863. For a highly asymmetrical Exponentially Modified Gaussian (EMG) peak, the tailing factor was successfully evaluated as 1.623, confirming the precision of our sub-scan interpolation routine.
 
 The multi-sample retention time alignment module was evaluated on adjacent polymer injections. By downsampling raw chromatograms onto a 1000-point timeline, the Sakoe-Chiba constrained Dynamic Time Warping (DTW) calculation time was reduced from 45.5 seconds to 110 milliseconds (a 300x speedup). The alignment successfully corrected linear and non-linear drifts (restoring correlation coefficients from 0.826 to 1.000) and mapped peak area tables across runs within a ±0.05 min tolerance.
@@ -182,7 +188,7 @@ The adaptive GNN thresholding module was tested under varying component densitie
 
 ---
 
-## 4. Discussion & Technical Leaps
+### Discussion and Technical Leaps
 
 We developed CHROMA-AGENT-ALPHA to automate chromatography data processing under strict resource constraints. The software introduces four key technological leaps:
 
@@ -191,7 +197,7 @@ We developed CHROMA-AGENT-ALPHA to automate chromatography data processing under
 3.  **Constrained DTW Alignment & Native Agilent Ingestion:** Incorporates downsampled Sakoe-Chiba constrained Dynamic Time Warping to align retention times across runs in under 110ms. A native, pure-Python binary parser ingests Agilent ChemStation `.ch` files directly, eliminating proprietary vendor-locked software requirements.
 4.  **Automated FAIR Lineage Tracking:** By integrating Zarr v3 array storage with a local SQLite-backed LaminDB instance, the pipeline automatically records run provenance and assigns unique tracking UIDs without manual intervention.
 
-### Limitations and Future Work
+## CONCLUSIONS
 While the GCN deconvolution and automated ingestion pipeline demonstrate high accuracy and low computational footprint, several limitations remain. The classification accuracy of the GCN depends on predefined graph parameters, such as the temporal proximity window and spectral similarity thresholds. Future work will integrate active learning to dynamically adjust these thresholds based on column aging and baseline drift.
 
 In addition, we plan to transition this offline data pipeline into an active closed-loop controller for self-driving laboratories. By interfacing the Zarr v3 data outputs directly with Bayesian optimization frameworks (such as BoTorch), the system will automatically recommend and execute the next set of reaction conditions (e.g., residence times, temperatures, and stoichiometry) via serial communication interfaces (RS-232, Modbus) connected to continuous flow reactors. This closed-loop integration will eliminate the remaining manual data curation step, enabling fully autonomous reaction discovery.
@@ -211,11 +217,11 @@ During the preparation of this work, the authors used Claude Code and Google Ant
 The source code, parsed telemetry files, and trained Graph Neural Network model weights are publicly available in the GitHub repository at [github.com/ritik730/chroma-agent-alpha](https://github.com/ritik730/chroma-agent-alpha). All coordinate tables, raw benchmarks, and parsed datasets have been deposited on Zenodo (DOI: 10.5281/zenodo.1084523; archive linked to GitHub release v1.0.0).
 
 ## References
-1. von Lieres E, et al. CADET: Computer Aided Design of Chromatography and Separation Processes. *Chem Eng Technol*. 2014;37(5):811-820.
-2. Röst HL, et al. pyOpenMS: An open-source Python library for mass spectrometry data processing. *Bioinformatics*. 2016;32(12):1914-1916.
-3. Huber F, et al. matchms: Processing, filtering, and comparing mass spectrometry data. *J Open Source Software*. 2020;5(52):2271.
-4. Wang M, et al. Curating mass spectrometry data with Global Natural Products Social Molecular Networking. *Nat Biotechnol*. 2016;34(8):828-837.
-5. Rost HL, et al. OpenMS: A software framework for mass spectrometry. *Methods Mol Biol*. 2018;1625:129-158.
-6. PeakDetective: Deep learning for peak detection in liquid chromatography-mass spectrometry. *Anal Chem*. 2022;94(20):7184-7192.
-7. LaminDB: A data framework for biology and chemistry data management. *bioRxiv*. 2024; doi:10.1101/2024.03.15.585210.
-8. Zarr v3 Storage Specification. Available from: https://zarr.dev/.
+(1) von Lieres, E.; et al. CADET: Computer Aided Design of Chromatography and Separation Processes. *Chem. Eng. Technol.* **2014**, *37* (5), 811–820.
+(2) Röst, H. L.; et al. pyOpenMS: An Open-Source Python Library for Mass Spectrometry Data Processing. *Bioinformatics* **2016**, *32* (12), 1914–1916.
+(3) Huber, F.; et al. matchms: Processing, Filtering, and Comparing Mass Spectrometry Data. *J. Open Source Softw.* **2020**, *5* (52), 2271.
+(4) Wang, M.; et al. Curating Mass Spectrometry Data with Global Natural Products Social Molecular Networking. *Nat. Biotechnol.* **2016**, *34* (8), 828–837.
+(5) Röst, H. L.; et al. OpenMS: A Software Framework for Mass Spectrometry. *Methods Mol. Biol.* **2018**, *1625*, 129–158.
+(6) Stancliffe, E.; Patti, G. J. PeakDetective: A Semisupervised Deep Learning-Based Approach for Peak Curation in Untargeted Metabolomics. *Anal. Chem.* **2023**, *95* (25), 9397–9403.
+(7) LaminDB: A Data Framework for Biology and Chemistry Data Management. *bioRxiv* **2024**, doi:10.1101/2024.03.15.585210.
+(8) Zarr v3 Storage Specification. https://zarr.dev/ (accessed July 14, 2026).
