@@ -416,6 +416,8 @@ def load_agilent_ch(filepath: str) -> tuple[np.ndarray, np.ndarray, dict]:
     version = file_bytes[1:1+version_len].decode("ascii", errors="ignore")
 
     # Define offsets based on version
+    is_817 = version.startswith("1\x00\x00") or version == "817"
+    
     if version in ("130", "30", "8", "81"):
         intercept_offset = 4110 if version == "130" else 636
         scale_offset = 4732 if version == "130" else 644
@@ -429,17 +431,21 @@ def load_agilent_ch(filepath: str) -> tuple[np.ndarray, np.ndarray, dict]:
         rt_last_offset = 286
 
     # Unpack scaling factor and intercept (big-endian doubles)
-    try:
-        scale = struct.unpack(">d", file_bytes[scale_offset:scale_offset+8])[0]
-    except Exception:
-        scale = 1.333e-4
-        
-    try:
-        intercept = struct.unpack(">d", file_bytes[intercept_offset:intercept_offset+8])[0]
-        if np.isnan(intercept):
-            intercept = 0.0
-    except Exception:
+    if is_817:
+        scale = 1.0
         intercept = 0.0
+    else:
+        try:
+            scale = struct.unpack(">d", file_bytes[scale_offset:scale_offset+8])[0]
+        except Exception:
+            scale = 1.333e-4
+            
+        try:
+            intercept = struct.unpack(">d", file_bytes[intercept_offset:intercept_offset+8])[0]
+            if np.isnan(intercept):
+                intercept = 0.0
+        except Exception:
+            intercept = 0.0
 
     # Unpack retention times (millisecond time-stamps)
     try:
@@ -703,7 +709,7 @@ def parse_cdf(filepath: str) -> dict:
                         if len(mz_vals) > 0:
                             p["mz_values"] = [round(float(m), 2) for m in mz_vals]
                             p["intensity_values"] = [round(float(val), 1) for val in int_vals]
-        elif suffix in (".ch", ".CH", ".uv", ".fid", ".cdf", ".CDF", ".csv", ".tsv"):
+        elif suffix in (".ch", ".CH", ".uv", ".fid", ".csv", ".tsv") or meta.get("format") == "NetCDF-1D":
             # For FID/CSV/TSV signals, there are no mass spectra fragments.
             # We set default peak mz/intensity values to represent FID detection.
             for p in peaks:
@@ -720,6 +726,11 @@ def parse_cdf(filepath: str) -> dict:
                         if count > 0:
                             p["mz_values"] = [round(float(m), 2) for m in ds.variables["mass_values"][start_ptr : start_ptr + count]]
                             p["intensity_values"] = [round(float(val), 1) for val in ds.variables["intensity_values"][start_ptr : start_ptr + count]]
+            else:
+                # Fallback for NetCDF files without mass spectra
+                for p in peaks:
+                    p["mz_values"] = [0.0]
+                    p["intensity_values"] = [round(p["peak_height_mAU"], 1)]
             ds.close()
 
         total_area, peak_sum = validate_total_area(rt, corrected, peaks)

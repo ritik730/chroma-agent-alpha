@@ -426,12 +426,14 @@ def deconvolve_peaks(peaks_data: dict) -> dict:
         if p.get("emg_fit_success") and p.get("emg_fit_params"):
             h, tr, sigma, tau = p["emg_fit_params"]
             peak_profile = emg_model(rt_array, h, tr, sigma, tau)
+            tailing = sst_metrics.calculate_tailing_factor(rt_array, peak_profile, peak_index, start_idx, end_idx)
+            plates = sst_metrics.calculate_theoretical_plates(rt_array, peak_profile, peak_index, start_idx, end_idx)
         else:
-            peak_profile = np.zeros_like(intensity_array)
-            peak_profile[start_idx : end_idx + 1] = intensity_array[start_idx : end_idx + 1]
-            
-        tailing = sst_metrics.calculate_tailing_factor(rt_array, peak_profile, peak_index, start_idx, end_idx)
-        plates = sst_metrics.calculate_theoretical_plates(rt_array, peak_profile, peak_index, start_idx, end_idx)
+            tailing = 1.0
+            t_apex = p["retention_time"]
+            h = p["peak_height_mAU"]
+            a = p["peak_area_mAU"]
+            plates = int(round(2.0 * np.pi * (t_apex * h / a) ** 2)) if a > 0 else 0
         sn = sst_metrics.calculate_signal_to_noise(intensity_array, p["peak_height_mAU"], peak_regions)
         
         resolution = 0.0
