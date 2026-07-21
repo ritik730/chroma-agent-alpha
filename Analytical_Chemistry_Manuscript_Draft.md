@@ -105,7 +105,10 @@ $$\theta_p = \text{clip}\left(\bar{W}_{norm} \times 1.5 \times \frac{1}{\sqrt{K}
 
 $$f(t; h, t_R, \sigma, \tau) = h \frac{\sigma}{\tau} \sqrt{\frac{\pi}{2}} \exp\left(\frac{\sigma^2}{2\tau^2} - \frac{t - t_R}{\tau}\right) \text{erfc}\left(\frac{\sigma}{\sqrt{2}\tau} - \frac{t - t_R}{\sqrt{2}\sigma}\right)$$
 
-   where $h$ is height, $t_R$ is retention time, $\sigma$ is Gaussian width, and $\tau$ is exponential relaxation time. To prevent CPU hangs on large clusters ($K > 5$), a fallback mechanism automatically skips non-linear curve fitting and calculates peak areas by summing the products of the raw total ion intensity and the GCN-predicted component membership probability at each time step: $A_k = \sum_{t} Y_t \cdot P(\text{class } k \mid t)$. This prevents CPU optimization hangs and keeps execution times sub-linear.
+    where $h$ is height, $t_R$ is retention time, $\sigma$ is Gaussian width, and $\tau$ is exponential relaxation time. To prevent CPU hangs on large clusters ($K > 5$), a fallback mechanism automatically skips non-linear curve fitting and calculates peak areas by summing the products of the raw total ion intensity and the GCN-predicted component membership probability at each time step: $A_k = \sum_{t} Y_t \cdot P(\text{class } k \mid t)$. This prevents CPU optimization hangs and keeps execution times sub-linear.
+
+![GCN-EMG Peak Deconvolution](C:\Users\yaduv\Desktop\PhD Roadmap\01_Manuscripts_and_Reports\figures\gcn_deconvolution.png)
+
    The GCN classification is calculated as:
 
 $$\mathbf{h}_i^{(l+1)} = \sigma \left( \mathbf{W}^{(l)} \sum_{j \in \mathcal{N}(i) \cup \{i\}} \frac{1}{\sqrt{\tilde{d}_i \tilde{d}_j}} \mathbf{h}_j^{(l)} \right)$$
@@ -151,6 +154,9 @@ To correct for retention time (RT) drift across multiple injections, the pipelin
 - *Sakoe-Chiba Search Constraint:* Warping paths are calculated within a diagonal constraint band ($w = 15.0$ seconds) to prevent non-physical warpings and keep matrix space complexity $O(N \cdot w)$.
 - *Peak Apex Mapping:* Peak coordinates are mapped to the reference timeline (determined by the largest total peak area) using the warping path, enabling side-by-side peak comparisons and export.
 
+![DTW Chromatographic Alignment](C:\Users\yaduv\Desktop\PhD Roadmap\01_Manuscripts_and_Reports\figures\dtw_alignment.png)
+
+
 ---
 
 ## 3. Experimental Results
@@ -180,6 +186,9 @@ To validate the curation performance of CHROMA-AGENT-ALPHA against a state-of-th
 We benchmarked both models on a test set of $600$ peak signals containing $40.0\%$ ambiguous peaks (low-amplitude wiggles representing the limits of chemical detection) where true peaks (Class 0) and baseline noise artifacts (Class 1) shared the same shape distribution. Under these shape-ambiguous conditions, PeakDetective's isolated shape-classifier fell to an F1-score of **0.2222** (performing close to random selection due to shape indistinguishability). By contrast, the CHROMA GNN propagated spatial-temporal co-elution neighborhood context to resolve the wiggles, achieving an F1-score of **0.9787** on the ambiguous subset. Overall, the GNN achieved **0.9587 F1-score** on all test peaks compared to PeakDetective's **0.7379**.
 
 The baseline "ground truth" and corrected areas were validated by preparing standard calibration curves from single-component injections of FAME and polymer additive standards. Raw overlapping peak areas were compared against the sum of individual standard injection areas to calculate the deconvolution error correction rate. To evaluate performance under local laptop constraints, the deconvolution was benchmarked on these datasets. The deconvolution of a typical 22-peak overlapping cluster (representing a graph with $N = 1,100$ nodes and $E = 3,960$ edges) took $11.4$ seconds on the Intel Core i5 CPU with zero GPU acceleration, showcasing local execution feasibility.
+
+![GCN Classification Learning Curves](C:\Users\yaduv\Desktop\PhD Roadmap\01_Manuscripts_and_Reports\figures\gcn_training.png)
+
 
 ### Spectral Matching Accuracy
 On a 30-component FAME mix chromatogram (`fame_mix_30.cdf`), the system identified **23 peaks** with 100% accuracy. The pipeline registered all coordinate files and Excel reports in LaminDB under unique tracking IDs.
