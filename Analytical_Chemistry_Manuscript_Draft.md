@@ -78,7 +78,7 @@ $$S = \sum_{i} w_i (y_i - z_i)^2 + \lambda \sum_{i} (\Delta^2 z_i)^2$$
 
 where $y_i$ is the raw intensity, $z_i$ is the baseline, $\Delta^2$ is the second-order difference operator, and $\lambda$ is a smoothness parameter (set between $10^3$ and $10^6$). The asymmetric weights $w_i$ are:
 
-$$w_i = \begin{cases} p & \text{if } y_i > z_i \\\\ 1-p & \text{if } y_i \le z_i \end{cases}$$
+$$w_i = \begin{cases} p & \mathrm{if\ } y_i > z_i \\\\ 1-p & \mathrm{if\ } y_i \le z_i \end{cases}$$
 
 We keep the asymmetry parameter $p$ between $0.001$ and $0.01$ so the baseline doesn't eat into the real peaks.
 3. **Peak Detection and Area Integration:** We use `scipy.signal.find_peaks` to identify peak boundaries. Once peak boundaries are identified, the pipeline calculates standard chromatographic **System Suitability Testing (SST)** metrics to assess column efficiency and signal quality prior to integration:
@@ -91,18 +91,18 @@ We keep the asymmetry parameter $p$ between $0.001$ and $0.01$ so the baseline d
 $$A = \sum_{i=1}^{n} \frac{y_{i-1} + y_i}{2} (x_i - x_{i-1})$$
 
    We set strict bounds to ensure we don't end up with negative areas.
-4. **GNN-Based Peak Deconvolution & Hybrid Curve Fitting:** Standard integration methods fail when peaks overlap, double-counting the shared signal area. We solve this by building a 1D temporal-spectral graph $G = (V, E)$ for each co-eluting region where scan steps are nodes $v_i \in V$ and edges $e_{ij} \in E$ connect adjacent time points. For a 2D mass spectrometry scan node $v_i$, the input node feature vector $\mathbf{h}_i^{(0)} \in \mathbb{R}^{D}$ represents the relative intensity distribution of the $D = 100$ most abundant $m/z$ channels, scaled to sum to $1.0$. For 1D FID chromatograms, this GCN deconvolution step is bypassed, and the overlapping peaks are resolved via direct non-linear EMG curve fitting.
+4. **GNN-Based Peak Deconvolution & Hybrid Curve Fitting:** Standard integration methods fail when peaks overlap, double-counting the shared signal area. We solve this by building a 1D temporal-spectral graph $G = (V, E)$ for each co-eluting region where scan steps are nodes $v_i \in V$ and edges $e_{ij} \in E$ connect adjacent time points. For a 2D mass spectrometry scan node $v_i$, the input node feature vector $\mathbf{h}_i^{(0)} \in \mathbf{R}^{D}$ represents the relative intensity distribution of the $D = 100$ most abundant $m/z$ channels, scaled to sum to $1.0$. For 1D FID chromatograms, this GCN deconvolution step is bypassed, and the overlapping peaks are resolved via direct non-linear EMG curve fitting.
 
 To validate deconvolution and curation performance against state-of-the-art benchmarks, we replicated the baseline PeakDetective architecture (Stancliffe and Patti, 2023). For this comparison, Extracted Ion Chromatograms (EICs) were generated in a 1-minute window around the target retention times, downsampled to 60 data points, normalized to a unit sum, and compressed using a convolutional autoencoder to extract 5-dimensional latent representations. These latent vectors, along with the calculated peak areas, were fed to a feed-forward neural network for classification.
    We introduce **Adaptive GNN Thresholding** to dynamically improve the GCN graph connectivity parameter (temporal proximity threshold $\theta_p$) based on local peak density, widths, and spectral similarity:
 
-$$\theta_p = \text{clip}\left(\bar{W}_{norm} \times 1.5 \times \frac{1}{\sqrt{K}} \times (1 - 0.25 C_{avg}), 0.1, 0.7\right)$$
+$$\theta_p = \mathrm{clip}\left(\bar{W}_{norm} \times 1.5 \times \frac{1}{\sqrt{K}} \times (1 - 0.25 C_{avg}), 0.1, 0.7\right)$$
 
    where $\bar{W}_{norm}$ is the average normalized peak width, $K$ is the number of co-eluting peaks, and $C_{avg}$ is the average pairwise spectral cosine similarity between peak apexes. This prevents graph over-smoothing in dense or highly-correlated clusters.
    
    A two-layer Graph Convolutional Network (GCN) classifies the nodes and predicts component purity scores. The weight matrices $\mathbf{W}^{(l)}$ of the two-layer GCN are trained on a synthetic dataset of 15,000 overlapping chromatograms of varying peak widths, tailing factors, and spectral cosine similarities. The model is trained using cross-entropy loss and the Adam optimizer (learning rate: 0.01) to achieve a node-level classification accuracy of 96.2% on simulated validation splits. Using these GCN priors, the system fits an **Exponentially Modified Gaussian (EMG)** curve model to the peaks via non-linear optimization:
 
-$$f(t; h, t_R, \sigma, \tau) = h \frac{\sigma}{\tau} \sqrt{\frac{\pi}{2}} \exp\left(\frac{\sigma^2}{2\tau^2} - \frac{t - t_R}{\tau}\right) \text{erfc}\left(\frac{\sigma}{\sqrt{2}\tau} - \frac{t - t_R}{\sqrt{2}\sigma}\right)$$
+$$f(t; h, t_R, \sigma, \tau) = h \frac{\sigma}{\tau} \sqrt{\frac{\pi}{2}} \exp\left(\frac{\sigma^2}{2\tau^2} - \frac{t - t_R}{\tau}\right) \mathrm{erfc}\left(\frac{\sigma}{\sqrt{2}\tau} - \frac{t - t_R}{\sqrt{2}\sigma}\right)$$
 
     where $h$ is height, $t_R$ is retention time, $\sigma$ is Gaussian width, and $\tau$ is exponential relaxation time. To prevent CPU hangs on large clusters ($K > 5$), a fallback mechanism automatically skips non-linear curve fitting and calculates peak areas by summing the products of the raw total ion intensity and the GCN-predicted component membership probability at each time step: $A_k = \sum_{t} Y_t \cdot P(\text{class } k \mid t)$. This prevents CPU optimization hangs and keeps execution times sub-linear.
 
@@ -110,13 +110,13 @@ $$f(t; h, t_R, \sigma, \tau) = h \frac{\sigma}{\tau} \sqrt{\frac{\pi}{2}} \exp\l
 
    The GCN classification is calculated as:
 
-$$\mathbf{h}_i^{(l+1)} = \sigma \left( \mathbf{W}^{(l)} \sum_{j \in \mathcal{N}(i) \cup \{i\}} \frac{1}{\sqrt{\tilde{d}_i \tilde{d}_j}} \mathbf{h}_j^{(l)} \right)$$
+$$\mathbf{h}_i^{(l+1)} = \sigma \left( \mathbf{W}^{(l)} \sum_{j \in N(i) \cup \{i\}} \frac{1}{\sqrt{\tilde{d}_i \tilde{d}_j}} \mathbf{h}_j^{(l)} \right)$$
 
-   Here, $\tilde{d}_i = 1 + \sum_{j \in \mathcal{N}(i)} A_{ij}$ represents the diagonal node degree in the graph adjacency matrix with self-loops, and $\mathbf{W}^{(l)}$ represents the layer weight matrix.
+   Here, $\tilde{d}_i = 1 + \sum_{j \in N(i)} A_{ij}$ represents the diagonal node degree in the graph adjacency matrix with self-loops, and $\mathbf{W}^{(l)}$ represents the layer weight matrix.
 
 5. **Spectral Identification:** We compare mass spectra at resolved peak apexes against libraries using Cosine similarity:
 
-$$S_C = \frac{\mathbf{u} \cdot \mathbf{v}}{\text{||}\mathbf{u}\text{||} \text{||}\mathbf{v}\text{||}}$$
+$$S_C = \frac{\mathbf{u} \cdot \mathbf{v}}{\Vert\mathbf{u}\Vert \cdot \Vert\mathbf{v}\Vert}$$
 
    If local matches are below 0.7, the pipeline queries OpenRouter APIs via a LiteLLM proxy. It also looks for diagnostic fragments (like $m/z$ 73 and 147 for TMS derivatization) to tag compound names.
 6. **FAIR Data Storage:** We structure peak tables with Polars and save them as compressed Zarr v3 arrays. We log data lineage and tracking UIDs in a local SQLite-backed LaminDB instance.
@@ -129,9 +129,9 @@ $$S_C = \frac{\mathbf{u} \cdot \mathbf{v}}{\text{||}\mathbf{u}\text{||} \text{||
 ### 2.3 USP <467> Residual Solvents Calculations
 To check residual solvents in active pharmaceutical ingredients, the pipeline calculates concentrations in parts-per-million ($ppm$) following USP <467> guidelines:
 
-$$\text{Response Factor} = \frac{A_{std}}{C_{std}}$$
+$$\mathrm{Response\ Factor} = \frac{A_{std}}{C_{std}}$$
 
-$$\text{Concentration (ppm)} = \frac{A_{sample}}{\text{Response Factor} \times \text{Sample Weight}}$$
+$$\mathrm{Concentration\ (ppm)} = \frac{A_{sample}}{\mathrm{Response\ Factor} \times \mathrm{Sample\ Weight}}$$
 
 We compare the output concentrations against Class 1 and Class 2 toxicity limits (such as Benzene: 2 ppm, Toluene: 890 ppm). If a solvent exceeds these limits, the dashboard flags the run as `FAIL`.
 
