@@ -82,10 +82,10 @@ $$w_i = \begin{cases} p & \text{if } y_i > z_i \\\\ 1-p & \text{if } y_i \le z_i
 
 We keep the asymmetry parameter $p$ between $0.001$ and $0.01$ so the baseline doesn't eat into the real peaks.
 3. **Peak Detection and Area Integration:** We use `scipy.signal.find_peaks` to identify peak boundaries. Once peak boundaries are identified, the pipeline calculates standard chromatographic **System Suitability Testing (SST)** metrics to assess column efficiency and signal quality prior to integration:
-   - *USP Tailing Factor ($T$):* Evaluated at 5% peak height: $T = W_{0.05} / (2f)$ with sub-point interpolation.
-   - *Theoretical Plate Count ($N$):* Evaluated at 50% peak height: $N = 5.54 (t_R / W_{0.5})^2$.
-   - *USP Peak Resolution ($R_s$):* Evaluated between adjacent peaks: $R_s = 2(t_{R2} - t_{R1}) / (w_1 + w_2)$.
-   - *Signal-to-Noise Ratio ($S/N$):* Calculates baseline noise standard deviation from signal points outside of all peak regions.
+    - **USP Tailing Factor ($T$):** Evaluated at 5% peak height: $T = W_{0.05} / (2f)$ with sub-point interpolation.
+    - **Theoretical Plate Count ($N$):** Evaluated at 50% peak height: $N = 5.54 (t_R / W_{0.5})^2$.
+    - **USP Peak Resolution ($R_s$):** Evaluated between adjacent peaks: $R_s = 2(t_{R2} - t_{R1}) / (w_1 + w_2)$.
+    - **Signal-to-Noise Ratio ($S/N$):** Calculates baseline noise standard deviation from signal points outside of all peak regions.
    Once validated, peak areas are integrated using the trapezoidal rule:
 
 $$A = \sum_{i=1}^{n} \frac{y_{i-1} + y_i}{2} (x_i - x_{i-1})$$
@@ -149,9 +149,9 @@ We secure the pipeline backend using basic authentication for fastapi routes and
 
 ### 2.6 Multi-Sample Chromatographic Alignment (RT Correction)
 To correct for retention time (RT) drift across multiple injections, the pipeline incorporates an alignment module based on Sakoe-Chiba constrained Dynamic Time Warping (DTW):
-- *Downsampled Interpolation:* Computing DTW over raw GC-MS telemetry signals (~18,000 scans) in pure Python is computationally prohibitive. The pipeline downsamples raw TIC/BPC signals to a regular 1000-point grid. This cuts computation time to **110ms** (a 300x speedup), preventing API read timeouts, and shrinks data payloads by 96%.
-- *Sakoe-Chiba Search Constraint:* Warping paths are calculated within a diagonal constraint band ($w = 15.0$ seconds) to prevent non-physical warpings and keep matrix space complexity $O(N \cdot w)$.
-- *Peak Apex Mapping:* Peak coordinates are mapped to the reference timeline (determined by the largest total peak area) using the warping path, enabling side-by-side peak comparisons and export.
+- **Downsampled Interpolation:** Computing DTW over raw GC-MS telemetry signals (~18,000 scans) in pure Python is computationally prohibitive. The pipeline downsamples raw TIC/BPC signals to a regular 1000-point grid. This cuts computation time to **110ms** (a 300x speedup), preventing API read timeouts, and shrinks data payloads by 96%.
+- **Sakoe-Chiba Search Constraint:** Warping paths are calculated within a diagonal constraint band ($w = 15.0$ seconds) to prevent non-physical warpings and keep matrix space complexity $O(N \cdot w)$.
+- **Peak Apex Mapping:** Peak coordinates are mapped to the reference timeline (determined by the largest total peak area) using the warping path, enabling side-by-side peak comparisons and export.
 
 ![DTW Chromatographic Alignment](C:\Users\yaduv\Desktop\PhD Roadmap\01_Manuscripts_and_Reports\figures\dtw_alignment.png)
 
