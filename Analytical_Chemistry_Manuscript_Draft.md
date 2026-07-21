@@ -32,7 +32,6 @@ We designed the software under strict operational and infrastructure constraints
 *   **Total Vendor Independence:** Automatically converts proprietary Agilent `.D`, Thermo `.RAW`, and Waters `.RAW` folders using a ProteoWizard background watcher, while incorporating a native, pure-Python binary parser for Varian `.xms`/`.sms` files that runs without external dependencies.
 *   **FAIR Standards:** Compresses output coordinate arrays into chunked Zarr v3 files and registers them in a local SQLite-backed LaminDB instance to track complete data lineage.
 
----
 
 ## EXPERIMENTAL SECTION
 
@@ -157,7 +156,6 @@ To correct for retention time (RT) drift across multiple injections, the pipelin
 ![DTW Chromatographic Alignment](C:\Users\yaduv\Desktop\PhD Roadmap\01_Manuscripts_and_Reports\figures\dtw_alignment.png)
 
 
----
 
 ## 3. Experimental Results
 
@@ -203,7 +201,6 @@ Parallel query execution was benchmarked on a 675-peak NetCDF run. Processing th
 The adaptive GNN thresholding module was tested under varying component densities and spectral similarities. In co-eluting regions with identical spectra (spectral cosine similarity = 1.0), the temporal proximity threshold was dynamically reduced from 0.700 to 0.663. In regions with higher peak densities (3 co-eluting peaks), the threshold was further optimized to 0.464, preventing GCN over-smoothing and ensuring clean label separation. The hybrid deconvolution scheme resolved co-eluting regions under 11.6 seconds for all standard peaks, preventing the scipy optimization solver from hanging on large co-eluting clusters.
 
 
----
 
 ### Discussion and Technical Leaps
 
