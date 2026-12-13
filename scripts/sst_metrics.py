@@ -137,15 +137,25 @@ def calculate_signal_to_noise(intensity: np.ndarray, peak_height: float,
         
     # Noise points are non-peak points
     noise_points = intensity[~peak_mask]
-    
+
     if len(noise_points) < 5:
-        # Fallback to absolute minimum standard deviation of quietest segment if too few non-peak points
-        noise_std = np.std(intensity) * 0.1
+        # Fallback to scaled std of full signal if too few non-peak points exist
+        noise_std = float(np.std(intensity)) * 0.1
     else:
-        noise_std = np.std(noise_points)
-        
+        # Estimate high-frequency baseline noise via robust MAD of point-to-point differences
+        # so broad drifting matrix humps do not falsely suppress real analyte S/N ratios.
+        diffs = np.diff(noise_points)
+        if len(diffs) >= 2:
+            med_diff = float(np.median(diffs))
+            mad = float(np.median(np.abs(diffs - med_diff)))
+            noise_std = (1.4826 * mad) / np.sqrt(2.0)
+            if noise_std <= 1e-8:
+                noise_std = float(np.std(diffs)) / np.sqrt(2.0)
+        else:
+            noise_std = float(np.std(noise_points))
+
     if noise_std <= 1e-8:
         return 999.0
-        
+
     sn = peak_height / noise_std
     return round(float(sn), 1)

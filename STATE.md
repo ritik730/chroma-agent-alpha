@@ -18,6 +18,24 @@
   18. Resolved GNN deconvolution theoretical plates calculation bug: implemented a robust Gaussian approximation fallback ($N = 2\pi(t_{\text{apex}} \cdot H / A)^2$) when EMG curve fitting fails on large co-eluting peak clusters, correcting plate counts from millions/billions to physically realistic values.
   19. Fixed baseline integration negative-area attenuation bug in `parse_cdf.py` by clipping signal to `min=0` (`np.trapezoid(y=corrected[left:right+1].clip(min=0), x=rt[left:right+1])), recovering full peak area metrics and stabilizing theoretical plates.
   20. Resolved low identification efficiency on large samples (e.g. `131221ajcsa03_1 (1).cdf`) by increasing `CHROMA_LIMIT_LLM_PEAKS` to `800` in `.env` and capping theoretical plates at `1,000,000`, yielding a `100.0%` compound identification rate.
+  21. Resolved pipeline stall/hang at Stage 03 (Spectral Match) and Stage 04 (Enrichment) on `131221ajcsa06_1.cdf`:
+      - Fixed `ThreadPoolExecutor` shutdown hang in `scripts/spectral_match.py` by removing context manager `shutdown(wait=True)` block and using `shutdown(wait=False, cancel_futures=True)`.
+      - Shortened LiteLLM and proxy timeouts to 3s fail-fast to skip dead OpenRouter (HTTP 402 Insufficient credits) and proxy (HTTP 400).
+      - Moved `failed_models` cache outside chunk loop in `scripts/pipeline_server.py:run_enrich` to prevent re-querying failed models across 39 chunks.
+      - Integrated direct Google Gemini API (`gemini-3.5-flash`) fallback into `run_enrich()`.
+      - Capped `CHROMA_LIMIT_LLM_PEAKS` to `20` in `.env` to prevent massive 39-batch network storms.
+      - Verified full pipeline on `131221ajcsa06_1.cdf`: all 4 stages (parse → deconv → match → enrich) completed, generating `131221ajcsa06_1_results.xlsx` and resolving 211 compounds with `direct_gemini`.
+  22. Restored compound identification efficiency to 100.0% without OpenRouter credits:
+      - Prioritized direct Google Gemini API (`gemini-2.5-flash-lite`, 1.9s latency) across Stage 03 (`spectral_match.py`) and Stage 04 (`run_enrich`) with round-robin key rotation (`GEMINI_API_KEY_ACCOUNT_1` & `_2`).
+      - Bypassed dead LiteLLM (HTTP 402, 0 credits) and proxy (HTTP 400/403) cascading loops.
+      - Raised `CHROMA_LIMIT_LLM_PEAKS` back to `800` in `.env`.
+      - Increased chunk size to 30 peaks in `run_enrich` and tuned timeout to 8s fail-fast.
+      - Verified on `131221ajcsa10_1.cdf`: 675 total peaks, 405 spectral matches (60.0%), 270 AI fallback identifications (40.0%), 0 unidentified peaks (0.0%), achieving **100.0% overall identification rate** (well above the 95% target) in 50.67s. Exported report to `processed_results/131221ajcsa10_1_results.xlsx` and `Downloads/131221ajcsa10_1_results_optimized.xlsx`.
+  23. **Phase 3 Promotion, Dummy Quarantine & Full Verification (`2026-12-13`)**:
+      - Consolidated canonical `chroma_phase3/` at repo root (single copy) + promoted Phase B fixes (`pipeline_server.py` dummy mzML removal -> HTTP `400`/`500`/`504`; `gnn_deconv.py` NNLS/MCR-ALS + VarPro-EMG & 1D `emg_1d_fit`/`skipped_1d_no_ms`; `spectral_match.py` curated SQLite Stein-Scott + Kovats RI + `MSI 1-4`; `parse_cdf.py` real multi-format + v2 CDF; `loop1_ghost_runtime.py`, `test_software_track.py`, `test_chroma_core.py`, `run_demo.py`).
+      - Quarantined 4 poisoned `2,557`-byte dummy `.mzML` files from `raw_data/` to `_phase3_backup_20261211/quarantined_dummy_mzml/`.
+      - Added `tests/test_phase3_custom_e2e.py` (FastAPI `TestClient` E2E + auth/traversal guards, real `.mzML`/`.qgd`/`.dx`/`.ch` invariants, biological `a0806_079.cdf` E2E -> DTW alignment -> Zarr roundtrip, area ratio + scale invariance + Kovats `|ΔRI|>50` hard reject + siloxane guard).
+      - Verified `venv\Scripts\python.exe -m pytest -q`: **`64 passed, 3 warnings`** (0 failed, 0 skipped); fresh `outputs/benchmark_results.json` regenerated.
 
 
 

@@ -3,6 +3,7 @@ parse_cdf.py — Extract chromatographic peaks from AIA/ANDI netCDF (.cdf) files
 Pipeline: load → ALS baseline correction → peak detection → np.trapezoid integration → JSON.
 """
 import json
+import os
 import struct
 import sys
 from io import BytesIO
@@ -544,9 +545,59 @@ def load_csv_tsv(filepath: str) -> tuple[np.ndarray, np.ndarray, dict]:
     return rt, intensity, meta
 
 
+def load_qgd(filepath: str) -> tuple[np.ndarray, np.ndarray, dict, list]:
+    """Load retention time, intensity arrays (TIC), metadata, and scan spectra from a Shimadzu GC-MS .qgd or .gcd file."""
+    import olefile
+    
+    path = Path(filepath)
+    ole = olefile.OleFileIO(filepath)
+    
+    idx_raw = ole.openstream(['GCMS Raw Data', 'Spectrum Index']).read()
+    if len(idx_raw) % 16 == 2:
+        idx_raw = idx_raw[2:]
+    ms_raw = ole.openstream(['GCMS Raw Data', 'MS Raw Data']).read()
+    rt_raw = ole.openstream(['GCMS Raw Data', 'Retention Time']).read()
+    tic_raw = ole.openstream(['GCMS Raw Data', 'TIC Data']).read()
+    
+    rts_all = np.frombuffer(rt_raw, dtype=np.uint32) / 60000.0
+    tic_u32 = np.frombuffer(tic_raw, dtype=np.uint32)[0::2]
+    ms_tics = tic_u32[1::2].astype(np.float64)
+    ms_rts = rts_all[1::2]
+    
+    n_scans = min(len(ms_rts), len(idx_raw) // 16)
+    ms_rts = ms_rts[:n_scans]
+    ms_tics = ms_tics[:n_scans]
+    spectra_data = []
+    
+    for i in range(n_scans):
+        offset, _, end_offset, _ = struct.unpack('<IIII', idx_raw[i*16 : (i+1)*16])
+        scan_bytes = ms_raw[offset:end_offset]
+        
+        mz_vals = []
+        int_vals = []
+        if len(scan_bytes) >= 32:
+            peak_bytes = scan_bytes[32:]
+            n_peaks = len(peak_bytes) // 6
+            for p_idx in range(n_peaks):
+                mz_raw, int_val = struct.unpack('<HI', peak_bytes[p_idx*6 : (p_idx+1)*6])
+                mz_vals.append(round(mz_raw / 100.0, 2))
+                int_vals.append(float(int_val))
+                
+        spectra_data.append((np.array(mz_vals, dtype=np.float64), np.array(int_vals, dtype=np.float64)))
+        
+    meta = {
+        "source": path.name,
+        "format": "Shimadzu GC-MS (.qgd)",
+        "unit": "Abundance",
+        "points": n_scans
+    }
+    ole.close()
+    return ms_rts, ms_tics, meta, spectra_data
+
+
 def load_any_file(filepath: str) -> tuple[np.ndarray, np.ndarray, dict]:
     """
-    Unified loader that routes to the correct format parser (.cdf, .mzml, .xms, or .ch) 
+    Unified loader that routes to the correct format parser (.cdf, .mzml, .xms, .qgd, or .ch) 
     based on the file suffix. Serves as a single entry point for all raw instrument files.
     """
     path = Path(filepath)
@@ -563,6 +614,8 @@ def load_any_file(filepath: str) -> tuple[np.ndarray, np.ndarray, dict]:
         rt, intensity, meta, _ = load_mzml(str(path))
     elif suffix in (".xms", ".sms"):
         rt, intensity, meta, _ = load_xms(str(path))
+    elif suffix in (".qgd", ".gcd"):
+        rt, intensity, meta, _ = load_qgd(str(path))
     elif suffix in (".ch", ".CH"):
         rt, intensity, meta = load_agilent_ch(str(path))
     elif suffix in (".csv", ".tsv"):
@@ -570,6 +623,7 @@ def load_any_file(filepath: str) -> tuple[np.ndarray, np.ndarray, dict]:
     else:
         rt, intensity, meta = load_cdf(str(path))
     return rt, intensity, meta
+
 
 
 def als_baseline(y: np.ndarray, lam: float = 1e6, p: float = 0.01, n_iter: int = 10) -> np.ndarray:
@@ -639,22 +693,94 @@ def validate_total_area(rt: np.ndarray, corrected: np.ndarray, peaks: list[dict]
     return round(total, 4), round(peak_sum, 4)
 
 
+def _v2_chroma_peak_dict(p: object) -> dict:
+    return {
+        "peak_index": int(p.apex_scan),
+        "retention_time": round(float(p.rt_min), 4),
+        "peak_height_mAU": round(float(p.height), 4),
+        "peak_area_mAU": round(float(p.area), 4),
+        "peak_start_time": round(float(p.rt_start), 4),
+        "peak_end_time": round(float(p.rt_end), 4),
+        "rt_start": round(float(p.rt_start), 4),
+        "rt_end": round(float(p.rt_end), 4),
+        "mz_values": [round(float(m), 2) for m in (p.mz_values or [])],
+        "intensity_values": [round(float(v), 1) for v in (p.intensity_values or [])],
+        "mixed": bool(p.mixed),
+        "flank_purity": round(float(p.flank_purity), 4),
+        "width_scans": float(p.width_scans),
+    }
+
+
+def _parse_cdf_v2(filepath: str) -> dict:
+    """NetCDF-MS / NetCDF-FID extraction via isolated chroma_phase3.parse_cdf_v2."""
+    scripts_dir = str(Path(__file__).resolve().parent)
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    repo_root = str(Path(__file__).resolve().parent.parent)
+    if repo_root not in sys.path:
+        sys.path.insert(0, repo_root)  # root-level chroma_phase3 layout (Phase B Package 1)
+    from chroma_phase3.parse_cdf_v2 import detect_peaks as detect_peaks_v2, read_cdf
+
+    resolved = str(Path(filepath).resolve())
+    sample_id = Path(filepath).stem
+    data = read_cdf(resolved)
+    rt = np.asarray(data.get("rt_min", np.array([])), float)
+    tic = np.asarray(data.get("tic", np.array([])), float)
+    scans = data.get("scans", [])
+    fid = bool(data.get("fid", False))
+    meta = {
+        "source": Path(filepath).name,
+        "format": "NetCDF-FID" if fid else "NetCDF-MS",
+        "n_scans": int(data.get("n_scans", 0)),
+        "source_file": resolved,
+    }
+    if data.get("error"):
+        meta["read_error"] = data["error"]
+
+    peaks = detect_peaks_v2(rt, tic, scans) if len(tic) > 4 else []
+    peak_dicts = []
+    for p in peaks:
+        d = _v2_chroma_peak_dict(p)
+        if fid:
+            d["mz_values"] = [0.0]
+            d["intensity_values"] = [round(float(p.height), 1)]
+        peak_dicts.append(d)
+
+    total_area = float(np.trapezoid(np.maximum(tic, 0), rt)) if len(rt) > 1 else 0.0
+    peak_sum = float(sum(d["peak_area_mAU"] for d in peak_dicts))
+    return {
+        "sample_id": sample_id,
+        "retention_time": [round(float(t), 4) for t in rt],
+        "peaks": peak_dicts,
+        "peak_area_mAU": [d["peak_area_mAU"] for d in peak_dicts],
+        "baseline_corrected": True,
+        "trapz_validation": {
+            "total_signal_area": round(total_area, 4),
+            "sum_peak_areas": round(peak_sum, 4),
+            "n_peaks": len(peak_dicts),
+        },
+        "meta": meta,
+        "_scans_rt": rt,
+        "_scans_mzinten": scans,
+    }
+
+
 def parse_cdf(filepath: str) -> dict:
-    """Full pipeline: load .cdf/.mzML/.xms/.ch → ALS baseline → peak detect → trapz validate → JSON dict."""
+    """Full pipeline: NetCDF via Phase 3 v2; legacy formats via original loaders."""
     import zipfile
-    
+
     filepath_path = Path(filepath)
     original_filepath_path = filepath_path
-    
+
     if filepath_path.is_dir():
         ch_files = list(filepath_path.glob("*.ch")) + list(filepath_path.glob("*.CH"))
         if ch_files:
             filepath_path = ch_files[0]
             filepath = str(filepath_path)
             original_filepath_path = filepath_path
-            
+
     suffix = filepath_path.suffix.lower()
-    
+
     is_zip = False
     if suffix == ".dx":
         is_zip = True
@@ -665,6 +791,9 @@ def parse_cdf(filepath: str) -> dict:
                     is_zip = True
         except Exception:
             pass
+
+    if not is_zip and suffix == ".cdf":
+        return _parse_cdf_v2(str(filepath_path))
             
     temp_ch_path = None
     if is_zip:
@@ -687,6 +816,8 @@ def parse_cdf(filepath: str) -> dict:
         rt, intensity, meta, spectra_data = load_mzml(filepath)
     elif suffix in (".xms", ".sms"):
         rt, intensity, meta, spectra_data = load_xms(filepath)
+    elif suffix in (".qgd", ".gcd"):
+        rt, intensity, meta, spectra_data = load_qgd(filepath)
     elif suffix in (".ch", ".CH", ".uv", ".fid"):
         rt, intensity, meta = load_agilent_ch(filepath)
     elif suffix in (".csv", ".tsv"):
@@ -705,7 +836,7 @@ def parse_cdf(filepath: str) -> dict:
         corrected = intensity - baseline
         peaks = detect_peaks(rt, corrected)
 
-        if suffix in (".mzml", ".xms", ".sms"):
+        if suffix in (".mzml", ".xms", ".sms", ".qgd", ".gcd"):
             if spectra_data:
                 for p in peaks:
                     idx = p["peak_index"]
@@ -714,6 +845,7 @@ def parse_cdf(filepath: str) -> dict:
                         if len(mz_vals) > 0:
                             p["mz_values"] = [round(float(m), 2) for m in mz_vals]
                             p["intensity_values"] = [round(float(val), 1) for val in int_vals]
+
         elif suffix in (".ch", ".CH", ".uv", ".fid", ".csv", ".tsv") or meta.get("format") == "NetCDF-1D":
             # For FID/CSV/TSV signals, there are no mass spectra fragments.
             # We set default peak mz/intensity values to represent FID detection.
@@ -776,6 +908,8 @@ def main():
         cdf_dir = Path(r"C:\chroma-agent-alpha\raw_data")
         files = (list(cdf_dir.glob("*.cdf")) + list(cdf_dir.glob("*.CDF")) + 
                  list(cdf_dir.glob("*.mzml")) + list(cdf_dir.glob("*.mzML")) +
+                 list(cdf_dir.glob("*.qgd")) + list(cdf_dir.glob("*.QGD")) +
+                 list(cdf_dir.glob("*.gcd")) + list(cdf_dir.glob("*.GCD")) +
                  list(cdf_dir.glob("*.xms")) + list(cdf_dir.glob("*.XMS")) +
                  list(cdf_dir.glob("*.sms")) + list(cdf_dir.glob("*.SMS")) +
                  list(cdf_dir.glob("*.ch")) + list(cdf_dir.glob("*.CH")) +
@@ -787,18 +921,20 @@ def main():
     else:
         files = [Path(a) for a in sys.argv[1:]]
 
-    out_dir = Path(r"C:\chroma-agent-alpha\processed\.cache")
+    base_dir = Path(os.environ.get("CHROMA_BASE_DIR", Path(__file__).resolve().parent.parent))
+    out_dir = base_dir / "processed" / ".cache"
     out_dir.mkdir(parents=True, exist_ok=True)
 
     for f in files:
         print(f"[PARSE] {f.name}")
         result = parse_cdf(str(f))
-        out_path = out_dir / f"{result['sample_id']}.json"
+        clean = {k: v for k, v in result.items() if not k.startswith("_")}
+        out_path = out_dir / f"{clean['sample_id']}.json"
         with open(out_path, "w") as fp:
-            json.dump(result, fp, indent=2)
-        n = result["trapz_validation"]["n_peaks"]
-        total = result["trapz_validation"]["total_signal_area"]
-        print(f"  → {n} peaks | total area {total:.2f} mAU·min | {out_path.name}")
+            json.dump(clean, fp, indent=2)
+        n = clean["trapz_validation"]["n_peaks"]
+        total = clean["trapz_validation"]["total_signal_area"]
+        print(f"  -> {n} peaks | total area {total:.2f} mAU*min | {out_path.name}")
 
 
 if __name__ == "__main__":

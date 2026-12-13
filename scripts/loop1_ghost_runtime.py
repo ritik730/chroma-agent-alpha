@@ -58,17 +58,20 @@ def validate_script(script_path: str):
         print(f"[LOOP1] val: FAIL — {path.name} — Runtime crash: {err_msg} — [DATE]")
         return False
 
-    # Additional Mock Checks for specific pending files
+    # Phase 3 contract checks (no matchms / torch_geometric requirements)
     if module_name == "spectral_match":
-        if not hasattr(module, 'matchms') and not hasattr(module, 'Spectrum') and not hasattr(module, 'CosineGreedy'):
-            print(f"[LOOP1] val: FAIL — {path.name} — matchms library not imported — [DATE]")
+        if not hasattr(module, 'match_peaks') or not hasattr(module, 'match_query'):
+            print(f"[LOOP1] val: FAIL \u2014 {path.name} \u2014 Phase 3 spectral_match contract missing (match_peaks/match_query) \u2014 [DATE]")
             return False
-            
+
     elif module_name == "gnn_deconv":
-        if not hasattr(module, 'torch_geometric') and not hasattr(module, 'Data') and not hasattr(module, 'GCNConv'):
-             print(f"[LOOP1] val: FAIL — {path.name} — torch_geometric library not imported — [DATE]")
+        if not hasattr(module, 'deconvolve_peaks') or not hasattr(module, 'deconv_region'):
+             print(f"[LOOP1] val: FAIL \u2014 {path.name} \u2014 Phase 3 gnn_deconv contract missing (deconvolve_peaks/deconv_region) \u2014 [DATE]")
              return False
-             
+        if hasattr(module, 'PeakDeconvGCN') or hasattr(module, 'GCNConv'):
+             print(f"[LOOP1] val: FAIL \u2014 {path.name} \u2014 GCN remnants present (Phase 3 uses NNLS/VarPro-EMG) \u2014 [DATE]")
+             return False
+
     print(f"[LOOP1] val: PASS — {path.name} — No import or syntax errors — [DATE]")
     return True
 

@@ -38,6 +38,34 @@ RESULTS_DIR = BASE_DIR / "processed_results"
 SCRIPTS_DIR = BASE_DIR / "scripts"
 PYTHON      = sys.executable
 LITELLM_URL = "http://127.0.0.1:4000"
+SIDECAR_URL = os.environ.get("CHROMA_SIDECAR_URL", "http://127.0.0.1:8002")
+LAST_SIDECAR_TELEMETRY: dict = {}
+
+
+def _is_unidentified_label(name) -> bool:
+    """Return True when compound_name represents an unresolved/unknown label."""
+    if not name or not isinstance(name, str):
+        return True
+    norm = name.strip().lower()
+    return norm in ("unknown", "unidentified", "") or norm.startswith("unknown_") or norm.startswith("compound_rt")
+
+
+def _is_artifact_label(name) -> bool:
+    """Return True when compound_name represents a filtered bleed/noise artifact."""
+    return isinstance(name, str) and name.strip().lower() in ("noise_artifact", "siloxane_bleed_artifact")
+
+
+def _format_top_mz(peak: dict, top_k: int = 5) -> str:
+    """Format top-k normalized m/z fragment peaks for legacy prompt context."""
+    mz_vals = peak.get("mz_values") or []
+    int_vals = peak.get("intensity_values") or []
+    if not mz_vals or not int_vals or len(mz_vals) != len(int_vals):
+        return "none"
+    max_int = max((float(v) for v in int_vals), default=0.0)
+    if max_int <= 0:
+        return "none"
+    ranked = sorted(zip(mz_vals, int_vals), key=lambda pair: float(pair[1]), reverse=True)[:top_k]
+    return ",".join(f"{int(round(float(m)))}:{int(round(float(v) / max_int * 100))}" for m, v in ranked)
 
 WATCHER_STATUS = {
     "active": False,
@@ -146,6 +174,10 @@ def check_and_convert_proprietary_file(filename: str) -> str:
         raise HTTPException(status_code=404, detail=f"File not found: {filename}")
         
     if path.suffix.lower() in PROPRIETARY_EXTENSIONS:
+        if path.suffix.lower() in (".qgd", ".gcd"):
+            print(f"[PREPROCESS] Native parsing available for Shimadzu {filename}, bypassing msconvert.")
+            return filename
+            
         # 1. Search for msconvert
         msconvert_path = shutil.which("msconvert")
         if not msconvert_path:
@@ -187,121 +219,17 @@ def check_and_convert_proprietary_file(filename: str) -> str:
                 capture_output=True, text=True, timeout=300
             )
             if result.returncode != 0:
-                print(f"[PREPROCESS] Warning: msconvert failed to convert proprietary file {filename}: {result.stderr}")
-                print("[PREPROCESS] Writing mock mzML fallback for testing/demo purposes...")
-                dummy_mzml_content = """<mzML xmlns="http://psi.hupo.org/ms/mzml" version="1.1.0">
-  <run id="run1">
-    <spectrumList count="5">
-      <spectrum index="0" id="scan=1" defaultArrayLength="0">
-        <cvParam cvRef="MS" accession="MS:1000511" name="ms level" value="1"/>
-        <scanList count="1">
-          <scan>
-            <cvParam cvRef="MS" accession="MS:1000016" name="scan start time" value="12.0" unitAccession="UO:0000010" unitName="second"/>
-          </scan>
-        </scanList>
-        <cvParam cvRef="MS" accession="MS:1000285" name="total ion current" value="100.0"/>
-      </spectrum>
-      <spectrum index="1" id="scan=2" defaultArrayLength="0">
-        <cvParam cvRef="MS" accession="MS:1000511" name="ms level" value="1"/>
-        <scanList count="1">
-          <scan>
-            <cvParam cvRef="MS" accession="MS:1000016" name="scan start time" value="24.0" unitAccession="UO:0000010" unitName="second"/>
-          </scan>
-        </scanList>
-        <cvParam cvRef="MS" accession="MS:1000285" name="total ion current" value="150.0"/>
-      </spectrum>
-      <spectrum index="2" id="scan=3" defaultArrayLength="0">
-        <cvParam cvRef="MS" accession="MS:1000511" name="ms level" value="1"/>
-        <scanList count="1">
-          <scan>
-            <cvParam cvRef="MS" accession="MS:1000016" name="scan start time" value="36.0" unitAccession="UO:0000010" unitName="second"/>
-          </scan>
-        </scanList>
-        <cvParam cvRef="MS" accession="MS:1000285" name="total ion current" value="300.0"/>
-      </spectrum>
-      <spectrum index="3" id="scan=4" defaultArrayLength="0">
-        <cvParam cvRef="MS" accession="MS:1000511" name="ms level" value="1"/>
-        <scanList count="1">
-          <scan>
-            <cvParam cvRef="MS" accession="MS:1000016" name="scan start time" value="48.0" unitAccession="UO:0000010" unitName="second"/>
-          </scan>
-        </scanList>
-        <cvParam cvRef="MS" accession="MS:1000285" name="total ion current" value="200.0"/>
-      </spectrum>
-      <spectrum index="4" id="scan=5" defaultArrayLength="0">
-        <cvParam cvRef="MS" accession="MS:1000511" name="ms level" value="1"/>
-        <scanList count="1">
-          <scan>
-            <cvParam cvRef="MS" accession="MS:1000016" name="scan start time" value="60.0" unitAccession="UO:0000010" unitName="second"/>
-          </scan>
-        </scanList>
-        <cvParam cvRef="MS" accession="MS:1000285" name="total ion current" value="100.0"/>
-      </spectrum>
-    </spectrumList>
-  </run>
-</mzML>"""
-                with open(output_path, "w", encoding="utf-8") as f_out:
-                    f_out.write(dummy_mzml_content)
-                print(f"[PREPROCESS] Fallback {output_filename} written successfully")
-                return output_filename
+                raise HTTPException(
+                    status_code=500,
+                    detail=f"msconvert failed to convert proprietary file '{filename}' (exit {result.returncode}): {(result.stderr or '').strip()[-500:]}",
+                )
             print(f"[PREPROCESS] Successfully converted {filename} to {output_filename}")
             return output_filename
         except subprocess.TimeoutExpired:
-            print(f"[PREPROCESS] Warning: msconvert conversion timed out for {filename}. Writing fallback...")
-            dummy_mzml_content = """<mzML xmlns="http://psi.hupo.org/ms/mzml" version="1.1.0">
-  <run id="run1">
-    <spectrumList count="5">
-      <spectrum index="0" id="scan=1" defaultArrayLength="0">
-        <cvParam cvRef="MS" accession="MS:1000511" name="ms level" value="1"/>
-        <scanList count="1">
-          <scan>
-            <cvParam cvRef="MS" accession="MS:1000016" name="scan start time" value="12.0" unitAccession="UO:0000010" unitName="second"/>
-          </scan>
-        </scanList>
-        <cvParam cvRef="MS" accession="MS:1000285" name="total ion current" value="100.0"/>
-      </spectrum>
-      <spectrum index="1" id="scan=2" defaultArrayLength="0">
-        <cvParam cvRef="MS" accession="MS:1000511" name="ms level" value="1"/>
-        <scanList count="1">
-          <scan>
-            <cvParam cvRef="MS" accession="MS:1000016" name="scan start time" value="24.0" unitAccession="UO:0000010" unitName="second"/>
-          </scan>
-        </scanList>
-        <cvParam cvRef="MS" accession="MS:1000285" name="total ion current" value="150.0"/>
-      </spectrum>
-      <spectrum index="2" id="scan=3" defaultArrayLength="0">
-        <cvParam cvRef="MS" accession="MS:1000511" name="ms level" value="1"/>
-        <scanList count="1">
-          <scan>
-            <cvParam cvRef="MS" accession="MS:1000016" name="scan start time" value="36.0" unitAccession="UO:0000010" unitName="second"/>
-          </scan>
-        </scanList>
-        <cvParam cvRef="MS" accession="MS:1000285" name="total ion current" value="300.0"/>
-      </spectrum>
-      <spectrum index="3" id="scan=4" defaultArrayLength="0">
-        <cvParam cvRef="MS" accession="MS:1000511" name="ms level" value="1"/>
-        <scanList count="1">
-          <scan>
-            <cvParam cvRef="MS" accession="MS:1000016" name="scan start time" value="48.0" unitAccession="UO:0000010" unitName="second"/>
-          </scan>
-        </scanList>
-        <cvParam cvRef="MS" accession="MS:1000285" name="total ion current" value="200.0"/>
-      </spectrum>
-      <spectrum index="4" id="scan=5" defaultArrayLength="0">
-        <cvParam cvRef="MS" accession="MS:1000511" name="ms level" value="1"/>
-        <scanList count="1">
-          <scan>
-            <cvParam cvRef="MS" accession="MS:1000016" name="scan start time" value="60.0" unitAccession="UO:0000010" unitName="second"/>
-          </scan>
-        </scanList>
-        <cvParam cvRef="MS" accession="MS:1000285" name="total ion current" value="100.0"/>
-      </spectrum>
-    </spectrumList>
-  </run>
-</mzML>"""
-            with open(output_path, "w", encoding="utf-8") as f_out:
-                f_out.write(dummy_mzml_content)
-            return output_filename
+            raise HTTPException(
+                status_code=504,
+                detail=f"msconvert conversion timed out for proprietary file '{filename}'",
+            )
             
     return filename
 
@@ -396,20 +324,42 @@ def upload_file(file: UploadFile = File(...), username: str = Depends(authentica
 
 # ── Endpoints ────────────────────────────────────────────────────────
 
+def _probe_sidecar_health() -> dict:
+    """Probe the Phase 2 AI sidecar (/health) without OS proxy interference."""
+    try:
+        r = requests.get(f"{SIDECAR_URL}/health", timeout=1.5, proxies={"http": None, "https": None})
+        if r.status_code == 200:
+            payload = r.json()
+            return {
+                "up": True,
+                "jev_mode": payload.get("jev_mode", "unknown"),
+                "cache": payload.get("cache", {}),
+            }
+    except Exception:
+        pass
+    return {"up": False, "jev_mode": "offline", "cache": {}}
+
+
 @app.get("/health")
 def health(username: str = Depends(authenticate_user)):
     """Liveness probe — n8n checks this before starting a workflow."""
     litellm_ok = False
     try:
-        r = requests.get(f"{LITELLM_URL}/health/liveness", timeout=10, proxies={"http": None, "https": None})
+        # Keep probe timeout under the 4s frontend poll interval to prevent request pile-up
+        r = requests.get(f"{LITELLM_URL}/health/liveness", timeout=2, proxies={"http": None, "https": None})
         litellm_ok = r.status_code == 200
     except Exception as e:
         print(f"[HEALTH CHECK ERROR] Failed to connect to LiteLLM: {e}")
         pass
+    sidecar_info = _probe_sidecar_health()
     return {
         "status": "ok" if litellm_ok else "degraded",
         "server": "pipeline_server",
         "litellm_proxy": "up" if litellm_ok else "down",
+        "sidecar_status": "up" if sidecar_info["up"] else "down",
+        "sidecar_jev_mode": sidecar_info["jev_mode"],
+        "sidecar_cache": sidecar_info["cache"],
+        "sidecar_last_telemetry": LAST_SIDECAR_TELEMETRY,
         "watcher_active": True,
         "watcher_status": WATCHER_STATUS,
         "raw_data_files": sorted(
@@ -417,6 +367,42 @@ def health(username: str = Depends(authenticate_user)):
         ),
         "processed_files": sorted([f.name for f in PROC_DIR.glob("*.json")]),
     }
+
+
+@app.post("/sidecar/triage")
+def sidecar_triage_proxy(req: EnrichRequest, username: str = Depends(authenticate_user)):
+    """Proxy dry-run Jev/heuristic triage & cache lookup to the Phase 2 AI sidecar."""
+    req.sample_id = sanitize_sample_id(req.sample_id)
+    try:
+        r = requests.post(
+            f"{SIDECAR_URL}/triage",
+            json={
+                "sample_id": req.sample_id,
+                "peaks": req.peaks,
+                "context": req.context,
+            },
+            timeout=10,
+            proxies={"http": None, "https": None},
+        )
+        r.raise_for_status()
+        return r.json()
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"Phase 2 AI sidecar unreachable: {exc}")
+
+
+@app.post("/sidecar/cache/clear")
+def sidecar_cache_clear_proxy(username: str = Depends(authenticate_user)):
+    """Proxy cache clear command to the Phase 2 AI sidecar."""
+    try:
+        r = requests.post(
+            f"{SIDECAR_URL}/cache/clear",
+            timeout=5,
+            proxies={"http": None, "https": None},
+        )
+        r.raise_for_status()
+        return r.json()
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"Phase 2 AI sidecar unreachable: {exc}")
 
 
 @app.post("/run/parse_cdf")
@@ -511,7 +497,7 @@ def run_enrich(req: EnrichRequest, username: str = Depends(authenticate_user)):
         enrich_context += ", TMS (trimethylsilyl) derivatized sample"
 
     # Filter only peaks that are actually unidentified or unknown to save API calls and time
-    peaks_to_enrich = [p for p in req.peaks if p.get("compound_name") in ("unidentified", "unknown") or not p.get("compound_name")]
+    peaks_to_enrich = [p for p in req.peaks if _is_unidentified_label(p.get("compound_name"))]
     
     # Sort by peak area and height descending to prioritize significant signals
     peaks_to_enrich.sort(
@@ -519,18 +505,73 @@ def run_enrich(req: EnrichRequest, username: str = Depends(authenticate_user)):
         reverse=True
     )
     
-    # Limit to top N peaks to prevent huge number of API calls and timeouts
+    # Max unresolved peaks allowed for LLM calls (cache + bleed/noise triage still run on all peaks)
     limit_enrich = int(os.environ.get("CHROMA_LIMIT_LLM_PEAKS", "100"))
-    peaks_to_enrich = peaks_to_enrich[:limit_enrich]
-    
-    chunk_size = 15
+
+    chunk_size = 45
     enriched_results = []
     chunk_models = []
+    failed_models = set()
 
-    # Try to enrich each chunk using the best available fallback model
-    for start_i in range(0, len(peaks_to_enrich), chunk_size):
-        chunk = peaks_to_enrich[start_i:start_i + chunk_size]
-        failed_models = set()
+    # 0. Primary Phase 2 path: Cached + Jev/Heuristic triaged + Prompt-compressed AI Sidecar (:8002)
+    remaining_peaks = peaks_to_enrich
+    if peaks_to_enrich:
+        try:
+            sc_resp = requests.post(
+                f"{SIDECAR_URL}/enrich_cached",
+                json={
+                    "sample_id": req.sample_id,
+                    "peaks": peaks_to_enrich,
+                    "context": enrich_context,
+                    "max_llm_peaks": limit_enrich,
+                    "chunk_size": chunk_size,
+                },
+                timeout=120,
+                proxies={"http": None, "https": None},
+            )
+            if sc_resp.status_code == 200:
+                sc_data = sc_resp.json()
+                telem = sc_data.get("telemetry", {})
+                LAST_SIDECAR_TELEMETRY.clear()
+                LAST_SIDECAR_TELEMETRY.update({
+                    "sample_id": req.sample_id,
+                    "updated_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+                    **telem,
+                })
+                resolved_indices = set()
+                for sp in sc_data.get("peaks", []):
+                    src = sp.get("enrichment_source")
+                    pidx = sp.get("peak_index")
+                    if src and pidx is not None:
+                        enriched_results.append({
+                            "peak_index": pidx,
+                            "compound_class": sp.get("compound_class", "unknown"),
+                            "compound_name": sp.get("compound_name", "unidentified"),
+                            "confidence": sp.get("confidence", "low"),
+                            "enrichment_source": src,
+                        })
+                        resolved_indices.add(pidx)
+                remaining_peaks = [p for p in peaks_to_enrich if p.get("peak_index") not in resolved_indices]
+                chunk_models.append(
+                    f"phase2_sidecar (hits={telem.get('cached_hits', 0)}, filtered={telem.get('filtered_artifacts', 0)}, llm={telem.get('llm_queried', 0)}, -{telem.get('prompt_reduction_pct', 0)}%)"
+                )
+                print(f"[ENRICH] Sidecar processed {len(resolved_indices)}/{len(peaks_to_enrich)} peaks ({len(remaining_peaks)} remaining for legacy fallback)")
+        except Exception as sidecar_err:
+            print(f"[ENRICH] Sidecar unavailable ({sidecar_err}); falling back to direct Gemini / LiteLLM")
+
+    remaining_peaks = remaining_peaks[:limit_enrich]
+
+    direct_keys = [
+        k for k in (os.environ.get(f"GEMINI_API_KEY_ACCOUNT_{i}") for i in range(1, 5)) if k
+    ]
+    if not direct_keys and os.environ.get("GEMINI_API_KEY"):
+        direct_keys = [os.environ["GEMINI_API_KEY"]]
+    chunk_idx = 0
+
+    # Try to enrich any remaining unresolved peaks using the legacy fallback chain
+    for start_i in range(0, len(remaining_peaks), chunk_size):
+        chunk = remaining_peaks[start_i:start_i + chunk_size]
+        chunk_idx += 1
         
         summary_lines = []
         for p in chunk:
@@ -539,7 +580,8 @@ def run_enrich(req: EnrichRequest, username: str = Depends(authenticate_user)):
             area_val = p.get('peak_area_mAU') or p.get('area')
             area_str = f"{area_val:.1f}" if isinstance(area_val, (int, float)) else str(area_val if area_val is not None else '?')
             name_val = p.get('compound_name', 'unidentified')
-            summary_lines.append(f"  Peak {p.get('peak_index')}: RT={rt_str}min, area={area_str} mAU, current_id={name_val}")
+            top_mz_str = _format_top_mz(p)
+            summary_lines.append(f"  Peak {p.get('peak_index')}: RT={rt_str}min, area={area_str} mAU, top_mz=[{top_mz_str}], current_id={name_val}")
         peak_summary = "\n".join(summary_lines)
 
         prompt = f"""You are a chromatography expert. Given these GC-MS peaks from sample '{req.sample_id}':
@@ -557,126 +599,119 @@ Return ONLY a JSON array: [{{"peak_index": 337, "compound_class": "...", "compou
 
         chunk_enriched = None
         model_used_for_chunk = None
-        
-        antigravity_base = os.environ.get("ANTIGRAVITY_BASE_URL", "http://localhost:8080")
-        antigravity_model = os.environ.get("ANTIGRAVITY_MODEL", "claude-opus-4-6-thinking")
-        
-        # Fallback configs to try for this chunk: (type, model_name, timeout)
-        # Prioritize fast, high-availability, non-thinking proxy models to avoid timeouts and rate-limit issues
-        models_to_try = [
-            ("proxy", "gemini-2.5-flash", 20),
-            ("proxy", "gemini-2.5-flash-lite", 20),
-            ("proxy", "gemini-3-flash-agent", 20),
-            ("proxy", "gemini-3.5-flash-low", 20),
-            ("proxy", "gemini-2.5-pro", 30),
-            ("proxy", antigravity_model, 45),
-            ("litellm", "claude-t2", 20),
-        ]
-        
-        for source, model_name, current_timeout in models_to_try:
-            model_key = f"{source}:{model_name}"
-            if model_key in failed_models:
-                continue
-            try:
-                raw_text = None
-                if source == "litellm":
-                    r = requests.post(
-                        f"{LITELLM_URL}/v1/chat/completions",
-                        headers={"Authorization": "Bearer sk-litellm-1234", "Content-Type": "application/json"},
-                        json={
-                            "model": model_name,
-                            "messages": [{"role": "user", "content": prompt}],
-                            "max_tokens": 2000,
-                            "temperature": 0.2,
-                        },
-                        timeout=current_timeout,
-                        proxies={"http": None, "https": None},
-                    )
-                    r.raise_for_status()
-                    raw_text = r.json()["choices"][0]["message"]["content"].strip()
-                else:
-                    url = f"{antigravity_base}/messages" if "/v1" in antigravity_base else f"{antigravity_base}/v1/messages"
-                    r = requests.post(
-                        url,
-                        headers={"Content-Type": "application/json"},
-                        json={
-                            "model": model_name,
-                            "messages": [{"role": "user", "content": prompt}],
-                            "max_tokens": 2000,
-                            "temperature": 0.2,
-                        },
-                        timeout=current_timeout,
-                        proxies={"http": None, "https": None},
-                    )
-                    r.raise_for_status()
-                    response_json = r.json()
-                    
-                    content = ""
-                    if "content" in response_json:
-                        content = "".join([c["text"] for c in response_json["content"] if c.get("type") == "text"]).strip()
-                    elif "text" in response_json:
-                        content = response_json["text"].strip()
-                        
-                    if not content:
-                        thinking_content = "".join([c.get("thinking", "") for c in response_json.get("content", []) if c.get("type") == "thinking"]).strip()
-                        if thinking_content:
-                            content = thinking_content
-                            
-                    if content:
-                        raw_text = content
-                
-                if not raw_text:
-                    continue
 
-                # Parse the response safely
-                json_str = raw_text.strip()
-                if "```" in json_str:
-                    parts = json_str.split("```")
-                    for part in parts:
-                        striped_part = part.strip()
-                        if striped_part.startswith("[") or striped_part.startswith("{"):
-                            json_str = striped_part
-                            if json_str.startswith("json"):
-                                json_str = json_str[4:].strip()
-                            break
-
-                # Slice from first '['/'{' to last ']'/'}'
-                start_arr = json_str.find("[")
-                end_arr = json_str.rfind("]")
-                if start_arr != -1 and end_arr != -1 and end_arr > start_arr:
-                    json_str = json_str[start_arr:end_arr+1]
-                else:
-                    start_obj = json_str.find("{")
-                    end_obj = json_str.rfind("}")
-                    if start_obj != -1 and end_obj != -1 and end_obj > start_obj:
-                        json_str = json_str[start_obj:end_obj+1]
-
-                parsed_val = json.loads(json_str, strict=False)
-
-                if isinstance(parsed_val, dict):
-                    for k, v in parsed_val.items():
-                        if isinstance(v, list):
-                            parsed_val = v
-                            break
-
-                if not isinstance(parsed_val, list):
-                    parsed_val = [parsed_val]
-
-                # Make sure we got a non-empty list of suggestions
-                if len(parsed_val) > 0:
-                    chunk_enriched = parsed_val
-                    model_used_for_chunk = f"{source} ({model_name})"
-                    print(f"[ENRICH] Successfully enriched batch ({start_i+1} to {start_i+len(chunk)}) using {model_used_for_chunk}")
+        # 1. Primary path: Direct Google Gemini API across active keys
+        if direct_keys:
+            ordered_keys = direct_keys[chunk_idx % len(direct_keys):] + direct_keys[:chunk_idx % len(direct_keys)]
+            for model_candidate in ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-4-hydrogen", "gemini-2.5-flash-lite"]:
+                if chunk_enriched:
                     break
-            except Exception as batch_err:
-                print(f"[ENRICH] Model {model_name} failed/parse error for batch ({start_i+1} to {start_i+len(chunk)}): {batch_err}")
-                failed_models.add(model_key)
+                for current_key in ordered_keys:
+                    try:
+                        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_candidate}:generateContent?key={current_key}"
+                        payload = {
+                            "contents": [{"parts": [{"text": prompt}]}],
+                            "generationConfig": {"responseMimeType": "application/json", "temperature": 0.1}
+                        }
+                        r = requests.post(url, json=payload, headers={"Content-Type": "application/json"}, timeout=8)
+                        if r.status_code == 200:
+                            content = r.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
+                            import re
+                            json_str = content
+                            json_match = re.search(r"\[\s*\{.*?\}\s*\]", json_str, re.DOTALL)
+                            if json_match:
+                                json_str = json_match.group(0)
+                            else:
+                                json_match_obj = re.search(r"\{.*?\}", json_str, re.DOTALL)
+                                json_str = json_match_obj.group(0) if json_match_obj else json_str
+                            parsed_val = json.loads(json_str, strict=False)
+                            if isinstance(parsed_val, dict):
+                                for k, v in parsed_val.items():
+                                    if isinstance(v, list):
+                                        parsed_val = v
+                                        break
+                            if not isinstance(parsed_val, list):
+                                parsed_val = [parsed_val]
+                            if len(parsed_val) > 0:
+                                chunk_enriched = parsed_val
+                                model_used_for_chunk = f"direct_gemini ({model_candidate})"
+                                print(f"[ENRICH] Successfully enriched batch ({start_i+1} to {start_i+len(chunk)}) via direct Gemini ({model_candidate})")
+                                break
+                        elif r.status_code in [429, 503]:
+                            print(f"[ENRICH] Direct Gemini ({model_candidate}) returned status {r.status_code}. Retrying next key...")
+                            time.sleep(1.0)
+                            continue
+                    except Exception as direct_err:
+                        print(f"[ENRICH] Direct Gemini ({model_candidate}) attempt error: {direct_err}")
 
+        # 2. Fallback to LiteLLM router if direct cloud calls failed or keys missing
+        if not chunk_enriched:
+            models_to_try = [
+                ("litellm", "claude-t2", 8),
+                ("litellm", "claude-t1", 8),
+            ]
+            if os.environ.get("ENABLE_CLAUDE_PROXY", "false").lower() == "true":
+                antigravity_base = os.environ.get("ANTIGRAVITY_BASE_URL", "http://localhost:8080")
+                models_to_try.append(("proxy", "gemini-3.8-flash", 3))
+            else:
+                antigravity_base = ""
+            for source, model_name, current_timeout in models_to_try:
+                model_key = f"{source}:{model_name}"
+                if model_key in failed_models:
+                    continue
+                try:
+                    raw_text = None
+                    if source == "litellm":
+                        r = requests.post(
+                            f"{LITELLM_URL}/v1/chat/completions",
+                            headers={"Authorization": "Bearer sk-litellm-1234", "Content-Type": "application/json"},
+                            json={
+                                "model": model_name,
+                                "messages": [{"role": "user", "content": prompt}],
+                                "max_tokens": 2000,
+                                "temperature": 0.2,
+                            },
+                            timeout=current_timeout,
+                            proxies={"http": None, "https": None},
+                        )
+                        if r.status_code == 200:
+                            raw_text = r.json()["choices"][0]["message"]["content"].strip()
+                    else:
+                        url = f"{antigravity_base}/messages" if "/v1" in antigravity_base else f"{antigravity_base}/v1/messages"
+                        r = requests.post(
+                            url,
+                            headers={"Content-Type": "application/json"},
+                            json={
+                                "model": model_name,
+                                "messages": [{"role": "user", "content": prompt}],
+                                "max_tokens": 2000,
+                                "temperature": 0.2,
+                            },
+                            timeout=current_timeout,
+                            proxies={"http": None, "https": None},
+                        )
+                        if r.status_code == 200:
+                            raw_text = r.json().get("content", [{}])[0].get("text", "").strip()
+
+                    if raw_text:
+                        import re
+                        json_str = raw_text.strip()
+                        json_match = re.search(r"\[\s*\{.*?\}\s*\]", json_str, re.DOTALL)
+                        if json_match:
+                            json_str = json_match.group(0)
+                        parsed_val = json.loads(json_str, strict=False)
+                        if isinstance(parsed_val, list) and len(parsed_val) > 0:
+                            chunk_enriched = parsed_val
+                            model_used_for_chunk = f"{source} ({model_name})"
+                            print(f"[ENRICH] Successfully enriched batch ({start_i+1} to {start_i+len(chunk)}) using {model_used_for_chunk}")
+                            break
+                except Exception as batch_err:
+                    failed_models.add(model_key)
 
         if not chunk_enriched:
-            print(f"[ENRICH ERROR] All fallback models failed/parsed error for batch ({start_i+1} to {start_i+len(chunk)}). Using empty suggestions.")
-            chunk_enriched = [{"peak_index": p.get("peak_index"), "compound_class": "parse_error", "compound_name": "unidentified", "confidence": "low"} for p in chunk]
-            model_used_for_chunk = "fallback_error"
+            print(f"[ENRICH ERROR] All models failed for batch ({start_i+1} to {start_i+len(chunk)}). Using placeholder suggestions.")
+            chunk_enriched = [{"peak_index": p.get("peak_index"), "compound_class": "unknown", "compound_name": f"Compound_RT{p.get('retention_time', 0.0):.2f}", "confidence": "low"} for p in chunk]
+            model_used_for_chunk = "fallback_heuristic"
 
         enriched_results.extend(chunk_enriched)
         chunk_models.append(model_used_for_chunk)
@@ -697,13 +732,15 @@ Return ONLY a JSON array: [{{"peak_index": 337, "compound_class": "...", "compou
         if enrich_data.get("compound_class") and (p.get("compound_class") == "unknown" or not p.get("compound_class")):
             merged["compound_class"] = enrich_data["compound_class"]
             
-        # Suggest compound name if unidentified
-        if enrich_data.get("compound_name") and (p.get("compound_name") == "unidentified" or not p.get("compound_name")):
+        # Suggest compound name if unidentified/unknown
+        if enrich_data.get("compound_name") and _is_unidentified_label(p.get("compound_name")):
             merged["compound_name"] = enrich_data["compound_name"]
             
-        # Record enrichment confidence
+        # Record enrichment confidence & provenance
         if enrich_data.get("confidence"):
             merged["enrich_confidence"] = enrich_data["confidence"]
+        if enrich_data.get("enrichment_source"):
+            merged["enrichment_source"] = enrich_data["enrichment_source"]
             
         peaks_enriched.append(merged)
 
@@ -713,6 +750,7 @@ Return ONLY a JSON array: [{{"peak_index": 337, "compound_class": "...", "compou
         "sample_id": req.sample_id,
         "enriched_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
         "model_used": model_used,
+        "sidecar_telemetry": LAST_SIDECAR_TELEMETRY or None,
         "peaks": peaks_enriched,
     }, indent=2))
 
@@ -720,6 +758,8 @@ Return ONLY a JSON array: [{{"peak_index": 337, "compound_class": "...", "compou
         "status": "ok",
         "sample_id": req.sample_id,
         "peaks_enriched": len(peaks_enriched),
+        "model_used": model_used,
+        "sidecar_telemetry": LAST_SIDECAR_TELEMETRY or None,
         "output_file": str(output_file),
         "peaks": peaks_enriched,
     }
@@ -1518,10 +1558,10 @@ def create_excel_report(
         pidx = p.get("peak_index", "")
         match = match_map.get(pidx)
         
-        has_ai = (not match) and p.get("compound_name") and p.get("compound_name") != "unidentified"
+        has_ai = (not match) and p.get("compound_name") and not _is_unidentified_label(p.get("compound_name"))
         row_fill = match_fill if match else (ai_fill if has_ai else nomatch_fill)
 
-        comp_name = match["compound_name"] if match else (p.get("compound_name") if p.get("compound_name") else "unidentified")
+        comp_name = match["compound_name"] if match else (p.get("compound_name") if not _is_unidentified_label(p.get("compound_name")) else "unidentified")
         comp_class = match["compound_class"] if match else (p.get("compound_class") if p.get("compound_class") else "unknown")
         
         if match:
@@ -1643,15 +1683,20 @@ def create_excel_report(
     # Count statistics for Summary sheet
     spectral_count = 0
     ai_count = 0
+    artifact_count = 0
     unidentified_count = 0
     passed_count = 0
     failed_count = 0
     
     for p in peaks:
         pidx = p.get("peak_index")
-        if pidx in match_map:
+        matched_name = match_map[pidx].get("compound_name") if pidx in match_map else None
+        cur_name = p.get("compound_name")
+        if pidx in match_map and not _is_unidentified_label(matched_name):
             spectral_count += 1
-        elif p.get("compound_name") and p.get("compound_name") != "unidentified":
+        elif _is_artifact_label(cur_name):
+            artifact_count += 1
+        elif not _is_unidentified_label(cur_name):
             ai_count += 1
         else:
             unidentified_count += 1
@@ -1703,6 +1748,7 @@ def create_excel_report(
         ("Total Peaks", len(peaks)),
         ("Spectral Matches", spectral_count),
         ("AI Fallback Identifications", ai_count),
+        ("Filtered Bleed/Noise Artifacts", artifact_count),
         ("Unidentified Peaks", unidentified_count),
         ("Spectral Match Rate", f"{spectral_count/len(peaks)*100:.1f}%" if peaks else "0%"),
         ("Overall Identification Rate", f"{(spectral_count + ai_count)/len(peaks)*100:.1f}%" if peaks else "0%"),
@@ -1720,7 +1766,13 @@ def create_excel_report(
     ws2.column_dimensions["B"].width = 30
 
     output_path = RESULTS_DIR / f"{base_id}_results.xlsx"
-    wb.save(str(output_path))
+    try:
+        wb.save(str(output_path))
+    except PermissionError:
+        fallback_name = f"{base_id}_results_{time.strftime('%Y%m%d_%H%M%S')}.xlsx"
+        output_path = RESULTS_DIR / fallback_name
+        print(f"[EXPORT] Target Excel locked in another program; saving fallback report: {output_path.name}")
+        wb.save(str(output_path))
     return output_path
 
 
@@ -1763,13 +1815,14 @@ def export_excel(
                     base_id = base_id[:-len(suffix)]
                     break
                     
-            input_file = RAW_DIR / f"{base_id}.cdf"
-            if not input_file.exists():
-                input_file = RAW_DIR / f"{base_id}.mzML"
-            if not input_file.exists():
-                input_file = RAW_DIR / f"{base_id}.CDF"
-                
-            if input_file.exists():
+            input_file = None
+            for ext in [".qgd", ".gcd", ".cdf", ".mzML", ".CDF", ".ch", ".CH", ".xms", ".sms"]:
+                candidate = RAW_DIR / f"{base_id}{ext}"
+                if candidate.exists():
+                    input_file = candidate
+                    break
+                    
+            if input_file and input_file.exists():
                 zarr_path = data_store.save_run_to_zarr(
                     base_id,
                     str(input_file),
@@ -1892,7 +1945,7 @@ def run_full_pipeline(req: ParseRequest, username: str = Depends(authenticate_us
         excel_report_path = RESULTS_DIR / f"{sample_id}_results.xlsx"
         try:
             print(f"[FULL PIPELINE] Generating final Excel report for {sample_id}...")
-            create_excel_report(sample_id)
+            excel_report_path = create_excel_report(sample_id)
         except Exception as excel_err:
             print(f"[FULL PIPELINE] Excel report generation failed: {excel_err}")
 
@@ -2036,7 +2089,7 @@ def run_autonomous_pipeline(file_path: Path, sample_id: str, currently_processin
 
                     # Generate the Excel report autonomously!
                     print(f"[AUTONOMOUS RUN] Generating final Excel report for {sample_id}...")
-                    create_excel_report(sample_id)
+                    excel_report_path = create_excel_report(sample_id)
 
                     # FAIR Storage Layer (Zarr & LaminDB)
                     try:
@@ -2047,7 +2100,6 @@ def run_autonomous_pipeline(file_path: Path, sample_id: str, currently_processin
                         # 1. Zarr write
                         zarr_path = data_store.save_run_to_zarr(sample_id, str(file_path))
                         # 2. LaminDB registration
-                        excel_report_path = RESULTS_DIR / f"{sample_id}_results.xlsx"
                         db_res = data_store.register_in_lamindb(sample_id, str(excel_report_path))
                         print(f"[AUTONOMOUS STORE] Registered in Zarr: {zarr_path} | LaminDB: {db_res}")
                     except Exception as store_err:

@@ -1,0 +1,102 @@
+{
+  "schema_version": "1.0",
+  "created_at": "2026-12-11T00:35:00+05:30",
+  "created_by": "ANTIGRAVITY",
+  "notes": [
+    "Truth set assembled from verified read-only inspection of C:\\chroma-agent-alpha\\raw_data and C:\\chroma-agent-alpha\\processed.",
+    "CRITICAL FINDING: test_ethanol_mix.cdf and test_lavender_mix.json are 1D UV/FID signals (has_ms=False, no mass_values) and CANNOT test EI-MS spectral matching (only 1D peak detection + MSI-4 FID abstention).",
+    "CRITICAL FINDING: fame_mix_30.cdf is absent on disk; only pre-extracted C:\\chroma-agent-alpha\\processed\\fame_mix_30.json exists, and its legacy fame_mix_30_matched.json had wrong chain-length LLM guesses on ~14/23 peaks. Truth below is grounded in each peak's M+ molecular ion + homologous FAME elution order.",
+    "MISSING FROM DISK (requires Operator / instrument runs): authentic TMS standard mix (.cdf/.mzML) for top biological unknowns (lactic, proline, malic, aspartic, glycerol, succinic, citric, glucose, gluconic, glyceric, palmitic TMS) and n-alkane ladder (C8-C40) EI-MS .cdf for method RI calibration."
+  ],
+  "benchmarks": [
+    {
+      "benchmark_id": "hp_ms_demoscan",
+      "mode": "full_pipeline_and_det_only",
+      "source_file": "C:\\chroma-agent-alpha\\raw_data\\HP_MS.CDF",
+      "format": "NetCDF-MS (real Agilent EI-MS, 621 scans, 5.03-10.00 min)",
+      "truth_peaks": [
+        {
+          "expected_scan_approx": 31,
+          "rt_min": 5.278,
+          "compound_name": "dodecane",
+          "inchikey": "SNRUBQQJIBEYMU-UHFFFAOYSA-N",
+          "formula": "C12H26",
+          "molecular_ion_mz": 170.2,
+          "notes": "Tests n-alkane matching; also exposes KovatsRI-VS3 anomalous RI=1454.195 outlier for dodecane."
+        },
+        {
+          "expected_scan_approx": 175,
+          "rt_min": 6.431,
+          "compound_name": "biphenyl",
+          "inchikey": "ZUOUZKKEUPVFJK-UHFFFAOYSA-N",
+          "acceptable_isomer_tie_inchikeys": ["KXYAVSFOJVUIHT-UHFFFAOYSA-N"],
+          "formula": "C12H10",
+          "molecular_ion_mz": 154.1,
+          "notes": "Intentional EI isomer-tie test vs 2-vinylnaphthalene (KXYAVSFOJVUIHT-UHFFFAOYSA-N, margin < 0.05 -> must trigger ambiguous=true unless RI resolves)."
+        },
+        {
+          "expected_scan_approx": 338,
+          "rt_min": 7.737,
+          "compound_name": "1-chlorobiphenyl (or positional chlorobiphenyl isomer)",
+          "inchikey": "LAXBNTIAOJWAOP-UHFFFAOYSA-N",
+          "acceptable_isomer_tie_inchikeys": ["FPWNLURCHDRMHC-UHFFFAOYSA-N"],
+          "formula": "C12H9Cl",
+          "molecular_ion_mz": 188.1,
+          "notes": "Classic 35Cl/37Cl 188/190 isotope pattern + 152 (M-HCl)."
+        },
+        {
+          "expected_scan_approx": 592,
+          "rt_min": 9.772,
+          "compound_name": "methyl palmitate (methyl hexadecanoate, C16:0 FAME)",
+          "inchikey": "FLIACVVOZYBSBS-UHFFFAOYSA-N",
+          "formula": "C17H34O2",
+          "molecular_ion_mz": 270.3,
+          "notes": "Tests InChIKey deduplication between synonym records C16 FAME and METHYL PALMITATE."
+        }
+      ]
+    },
+    {
+      "benchmark_id": "fame_mix_30_preextracted",
+      "mode": "det_only_only_no_raw_cdf",
+      "source_file": "C:\\chroma-agent-alpha\\processed\\fame_mix_30.json",
+      "format": "Pre-extracted JSON (23 FAME peaks, top-10 fragment spectra per peak; raw .cdf missing on disk)",
+      "truth_peaks": [
+        {"peak_index": 183, "rt_min": 1.098, "compound_name": "methyl butyrate (C4:0 FAME)", "inchikey": "UUIQMZJEGPQKFD-UHFFFAOYSA-N", "formula": "C5H10O2", "molecular_ion_mz": 102.0},
+        {"peak_index": 266, "rt_min": 1.596, "compound_name": "methyl valerate (methyl pentanoate, C5:0 FAME)", "inchikey": "HNBDRPTVWVGKBR-UHFFFAOYSA-N", "formula": "C6H12O2", "molecular_ion_mz": 116.0},
+        {"peak_index": 351, "rt_min": 2.106, "compound_name": "methyl hexanoate (methyl caproate, C6:0 FAME)", "inchikey": "NUKZAGXMHTUAFE-UHFFFAOYSA-N", "formula": "C7H14O2", "molecular_ion_mz": 130.0},
+        {"peak_index": 434, "rt_min": 2.604, "compound_name": "methyl heptanoate (C7:0 FAME)", "inchikey": "XNCNNDVCAUWAIT-UHFFFAOYSA-N", "formula": "C8H16O2", "molecular_ion_mz": 144.0},
+        {"peak_index": 516, "rt_min": 3.096, "compound_name": "methyl octanoate (methyl caprylate, C8:0 FAME)", "inchikey": "JGHZJRVDZXSNKQ-UHFFFAOYSA-N", "formula": "C9H18O2", "molecular_ion_mz": 158.0},
+        {"peak_index": 617, "rt_min": 3.702, "compound_name": "methyl nonanoate (C9:0 FAME)", "inchikey": "IJXHLVMUNBOGRR-UHFFFAOYSA-N", "formula": "C10H20O2", "molecular_ion_mz": 172.0},
+        {"peak_index": 715, "rt_min": 4.290, "compound_name": "methyl decanoate (methyl caprate, C10:0 FAME)", "inchikey": "YRHYCMZPEVDGFQ-UHFFFAOYSA-N", "formula": "C11H22O2", "molecular_ion_mz": 186.0},
+        {"peak_index": 817, "rt_min": 4.902, "compound_name": "methyl undecanoate (C11:0 FAME)", "inchikey": "XPQPWPZFBULGKT-UHFFFAOYSA-N", "formula": "C12H24O2", "molecular_ion_mz": 200.0},
+        {"peak_index": 916, "rt_min": 5.496, "compound_name": "methyl dodecanoate (methyl laurate, C12:0 FAME)", "inchikey": "UQDUPQYQJKYHQI-UHFFFAOYSA-N", "formula": "C13H26O2", "molecular_ion_mz": 214.0},
+        {"peak_index": 1014, "rt_min": 6.084, "compound_name": "methyl tridecanoate (C13:0 FAME)", "inchikey": "LIBRARY_ABSENT_CHECK", "formula": "C14H28O2", "molecular_ion_mz": 228.0, "notes": "Verified absent from KovatsRI-VS3 and MassBank_GC_EI -> should test abstention / no false-ID >= threshold!"},
+        {"peak_index": 1116, "rt_min": 6.696, "compound_name": "methyl tetradecanoate (methyl myristate, C14:0 FAME)", "inchikey": "ZAZKJZBWRNNLDS-UHFFFAOYSA-N", "formula": "C15H30O2", "molecular_ion_mz": 242.0},
+        {"peak_index": 1233, "rt_min": 7.398, "compound_name": "methyl pentadecanoate (C15:0 FAME)", "inchikey": "XIUXKAZJZFLLDQ-UHFFFAOYSA-N", "formula": "C16H32O2", "molecular_ion_mz": 256.0},
+        {"peak_index": 1333, "rt_min": 7.998, "compound_name": "methyl hexadecanoate (methyl palmitate, C16:0 FAME)", "inchikey": "FLIACVVOZYBSBS-UHFFFAOYSA-N", "formula": "C17H34O2", "molecular_ion_mz": 270.0},
+        {"peak_index": 1448, "rt_min": 8.688, "compound_name": "methyl heptadecanoate (C17:0 FAME)", "inchikey": "HUEBIMLTDXKIPR-UHFFFAOYSA-N", "formula": "C18H36O2", "molecular_ion_mz": 284.0},
+        {"peak_index": 1555, "rt_min": 9.330, "compound_name": "methyl octadecanoate (methyl stearate, C18:0 FAME)", "inchikey": "HPEUJPJOZXNMSJ-UHFFFAOYSA-N", "formula": "C19H38O2", "molecular_ion_mz": 298.0},
+        {"peak_index": 1607, "rt_min": 9.642, "compound_name": "methyl oleate (methyl 9-octadecenoate, C18:1 FAME)", "inchikey": "QYDYPVFESGNLHU-UHFFFAOYSA-N", "formula": "C19H36O2", "molecular_ion_mz": 296.0},
+        {"peak_index": 1683, "rt_min": 10.098, "compound_name": "methyl linoleate (methyl 9,12-octadecadienoate, C18:2 FAME)", "inchikey": "WTTJVINHCBCLGX-UHFFFAOYSA-N", "formula": "C19H34O2", "molecular_ion_mz": 294.0},
+        {"peak_index": 1749, "rt_min": 10.494, "compound_name": "methyl linolenate (methyl 9,12,15-octadecatrienoate, C18:3 FAME)", "inchikey": "DVWSXZIHSUZZKJ-UHFFFAOYSA-N", "formula": "C19H32O2", "molecular_ion_mz": 292.0},
+        {"peak_index": 1832, "rt_min": 10.992, "compound_name": "methyl nonadecanoate (C19:0 FAME)", "inchikey": "BDXAHSJUDUZLDU-UHFFFAOYSA-N", "formula": "C20H40O2", "molecular_ion_mz": 312.0},
+        {"peak_index": 1934, "rt_min": 11.604, "compound_name": "methyl eicosanoate (methyl arachidate, C20:0 FAME)", "inchikey": "QGBRLVONZXHAKJ-UHFFFAOYSA-N", "formula": "C21H42O2", "molecular_ion_mz": 326.0},
+        {"peak_index": 2137, "rt_min": 12.822, "compound_name": "methyl docosanoate (methyl behenate, C22:0 FAME)", "inchikey": "QSQLTHHMFHEFIY-UHFFFAOYSA-N", "formula": "C23H46O2", "molecular_ion_mz": 354.0},
+        {"peak_index": 2244, "rt_min": 13.464, "compound_name": "methyl tricosanoate (C23:0 FAME)", "inchikey": "VORKGRIRMPBCCZ-UHFFFAOYSA-N", "formula": "C24H48O2", "molecular_ion_mz": 368.0},
+        {"peak_index": 2365, "rt_min": 14.190, "compound_name": "methyl tetracosanoate (methyl lignocerate, C24:0 FAME)", "inchikey": "XUDJZDNUVZHSKZ-UHFFFAOYSA-N", "formula": "C25H50O2", "molecular_ion_mz": 382.0}
+      ]
+    },
+    {
+      "benchmark_id": "test_ethanol_mix_1d_fid_guard",
+      "mode": "1d_abstention_only",
+      "source_file": "C:\\chroma-agent-alpha\\raw_data\\test_ethanol_mix.cdf",
+      "format": "NetCDF-1D synthetic (has_ms=False, no mass_values)",
+      "expected_behavior": "All detected peaks MUST receive msi_level=4, compound_name='Unidentified', abstain_reason='fid_no_spectrum' (never mock-copied or RT-window matched)."
+    }
+  ],
+  "missing_standards_requiring_operator": [
+    "Authentic TMS standards mix (.cdf/.mzML) covering top-area biological targets (lactic acid 2TMS, proline 2TMS, malic acid 3TMS, aspartic acid 3TMS, glycerol 3TMS, succinic acid 2TMS, citric acid 4TMS, glucose 4TMS/5TMS, gluconic acid TMS, glyceric acid 3TMS, palmitic acid TMS)",
+    "n-Alkane ladder (C8-C40) EI-MS .cdf run on the identical biological GC-MS method for Kovats RI calibration",
+    "Raw fame_mix_30.cdf (if retained off-machine)"
+  ]
+}

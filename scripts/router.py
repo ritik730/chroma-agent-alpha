@@ -70,67 +70,61 @@ def _call_openrouter(model: str, prompt: str, system: str = None, tier: str = "T
         text = r.json()["choices"][0]["message"]["content"]
         return {"tier": tier.upper(), "model": model, "response": text}
     except Exception as err:
-        print(f"[ROUTER] OpenRouter call failed ({err}). Attempting fallback to local Claude Proxy...")
-        
-        # 1. Fallback to local load-balanced Claude Proxy
-        antigravity_model = os.getenv("ANTIGRAVITY_MODEL", "claude-opus-4-6-thinking")
-        models_to_try = ["gemini-2.5-flash", "gemini-3.5-flash-low", "gemini-3-flash", antigravity_model]
-        for current_model in models_to_try:
-            try:
-                antigravity_base = os.getenv("ANTIGRAVITY_BASE_URL", "http://localhost:8080")
-                url = f"{antigravity_base}/messages" if "/v1" in antigravity_base else f"{antigravity_base}/v1/messages"
-                messages = []
-                if system:
-                    messages.append({"role": "user", "content": f"System: {system}\n\nPrompt: {prompt}"})
-                else:
-                    messages.append({"role": "user", "content": prompt})
-                    
-                r2 = requests.post(
-                    url,
-                    headers={"Content-Type": "application/json"},
-                    json={
-                        "model": current_model,
-                        "messages": messages,
-                        "max_tokens": 4000,
-                        "temperature": 0.1,
-                    },
-                    timeout=30,
-                    proxies={"http": None, "https": None},
-                )
-                r2.raise_for_status()
-                res_json = r2.json()
-                content = ""
-                if "content" in res_json:
-                    content = "".join([c["text"] for c in res_json["content"] if c.get("type") == "text"]).strip()
-                elif "text" in res_json:
-                    content = res_json["text"].strip()
-                    
-                if content:
-                    print(f"[ROUTER] Fallback to load-balanced Claude Proxy succeeded using model {current_model}.")
-                    return {"tier": f"{tier.upper()}-PROXY-FALLBACK", "model": current_model, "response": content}
-            except Exception as proxy_err:
-                print(f"[ROUTER] Proxy fallback failed for model {current_model}: {proxy_err}")
+        print(f"[ROUTER] OpenRouter call failed ({err}). Trying direct Gemini API...")
 
-        # 2. Fallback to direct Gemini API Cloud Call
-        try:
-            key1 = os.getenv("GEMINI_API_KEY_ACCOUNT_1")
-            key2 = os.getenv("GEMINI_API_KEY_ACCOUNT_2")
-            for api_key in [key1, key2]:
-                if not api_key:
-                    continue
-                full_prompt = f"System: {system}\n\nPrompt: {prompt}" if system else prompt
-                direct_url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent?key={api_key}"
-                payload2 = {
-                    "contents": [{"parts": [{"text": full_prompt}]}],
-                    "generationConfig": {"temperature": 0.1}
-                }
-                r3 = requests.post(direct_url, json=payload2, headers={"Content-Type": "application/json"}, timeout=60)
-                if r3.status_code == 200:
-                    content = r3.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
-                    print("[ROUTER] Fallback to direct Gemini API succeeded.")
-                    return {"tier": f"{tier.upper()}-DIRECT-FALLBACK", "model": "gemini-3.5-flash", "response": content}
-        except Exception as direct_err:
-            print(f"[ROUTER] Direct API fallback failed: {direct_err}")
+        # 1. Fallback to official Direct Google Gemini API keys
+        direct_keys = [
+            k for k in (os.getenv(f"GEMINI_API_KEY_ACCOUNT_{i}") for i in range(1, 5)) if k
+        ]
+        if not direct_keys and os.getenv("GEMINI_API_KEY"):
+            direct_keys = [os.getenv("GEMINI_API_KEY")]  # type: ignore[list-item]
+        full_prompt = f"System: {system}\n\nPrompt: {prompt}" if system else prompt
+        for gmodel in ("gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-4-hydrogen", "gemini-2.5-flash-lite"):
+            for api_key in direct_keys:
+                try:
+                    direct_url = f"https://generativelanguage.googleapis.com/v1beta/models/{gmodel}:generateContent?key={api_key}"
+                    payload2 = {
+                        "contents": [{"parts": [{"text": full_prompt}]}],
+                        "generationConfig": {"temperature": 0.1},
+                    }
+                    r3 = requests.post(direct_url, json=payload2, headers={"Content-Type": "application/json"}, timeout=45)
+                    if r3.status_code == 200:
+                        content = r3.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
+                        print(f"[ROUTER] Fallback to direct Gemini API ({gmodel}) succeeded.")
+                        return {"tier": f"{tier.upper()}-DIRECT-FALLBACK", "model": gmodel, "response": content}
+                except Exception as direct_err:
+                    print(f"[ROUTER] Direct API fallback ({gmodel}) failed: {direct_err}")
+
+        # 2. Optional opt-in local proxy (disabled by default to prevent account bans)
+        if os.getenv("ENABLE_CLAUDE_PROXY", "false").lower() == "true":
+            antigravity_model = os.getenv("ANTIGRAVITY_MODEL", "claude-opus-4-6-thinking")
+            for current_model in ("gemini-3.8-flash", "gemini-3.5-flash-lite", antigravity_model):
+                try:
+                    antigravity_base = os.getenv("ANTIGRAVITY_BASE_URL", "http://localhost:8080")
+                    url = f"{antigravity_base}/messages" if "/v1" in antigravity_base else f"{antigravity_base}/v1/messages"
+                    r2 = requests.post(
+                        url,
+                        headers={"Content-Type": "application/json"},
+                        json={
+                            "model": current_model,
+                            "messages": [{"role": "user", "content": full_prompt}],
+                            "max_tokens": 4000,
+                            "temperature": 0.1,
+                        },
+                        timeout=30,
+                        proxies={"http": None, "https": None},
+                    )
+                    r2.raise_for_status()
+                    res_json = r2.json()
+                    content = (
+                        "".join(c["text"] for c in res_json["content"] if c.get("type") == "text").strip()
+                        if "content" in res_json
+                        else res_json.get("text", "").strip()
+                    )
+                    if content:
+                        return {"tier": f"{tier.upper()}-PROXY-FALLBACK", "model": current_model, "response": content}
+                except Exception as proxy_err:
+                    print(f"[ROUTER] Proxy fallback failed for model {current_model}: {proxy_err}")
 
         raise err
 

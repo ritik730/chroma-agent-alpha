@@ -9,28 +9,17 @@ echo ========================================================
 echo  CHROMA-AGENT-ALPHA - Starting All Services (Hidden Mode)
 echo ========================================================
 echo.
-echo Checking Antigravity Claude Proxy on port 8080...
-netstat -ano | findstr :8080 | findstr LISTENING >nul
-if %errorlevel% neq 0 (
-    echo Starting Antigravity Claude Proxy...
-    if exist "%USERPROFILE%\AppData\Roaming\npm\acc.cmd" (
-        call "%USERPROFILE%\AppData\Roaming\npm\acc.cmd" start
-    ) else (
-        call acc start
-    )
-) else (
-    echo Antigravity Claude Proxy is already running.
-)
-echo.
-
-echo Launching LiteLLM, Pipeline Server, and n8n in hidden background processes...
-powershell -WindowStyle Hidden -Command "Start-Process -FilePath 'C:\chroma-agent-alpha\venv\Scripts\litellm.exe' -ArgumentList '--config C:\chroma-agent-alpha\litellm_config.yaml' -WindowStyle Hidden -WorkingDirectory 'C:\chroma-agent-alpha'; Start-Sleep -Seconds 3; Start-Process -FilePath 'C:\chroma-agent-alpha\venv\Scripts\python.exe' -ArgumentList 'C:\chroma-agent-alpha\scripts\pipeline_server.py' -WindowStyle Hidden -WorkingDirectory 'C:\chroma-agent-alpha'; Start-Sleep -Seconds 3; Start-Process -FilePath 'cmd.exe' -ArgumentList '/c set NODES_EXCLUDE=[] && n8n start' -WindowStyle Hidden -WorkingDirectory 'C:\chroma-agent-alpha'"
+echo Skipping Antigravity Claude Proxy (:8080) to protect Google accounts.
+echo Launching LiteLLM (:4000), Phase 2 Sidecar (:8002), Phase 3 Sidecar (:8003), Pipeline Server (:8001), and n8n (:5678)...
+powershell -WindowStyle Hidden -Command "Start-Process -FilePath 'C:\chroma-agent-alpha\venv\Scripts\litellm.exe' -ArgumentList '--config C:\chroma-agent-alpha\litellm_config.yaml' -WindowStyle Hidden -WorkingDirectory 'C:\chroma-agent-alpha'; Start-Sleep -Seconds 2; if (Test-Path 'C:\Users\yaduv\.gemini\antigravity\scratch\chroma-phase2-sidecar\.venv\Scripts\python.exe') { $env:JEV_ENABLED='false'; Start-Process -FilePath 'C:\Users\yaduv\.gemini\antigravity\scratch\chroma-phase2-sidecar\.venv\Scripts\python.exe' -ArgumentList '-m uvicorn src.sidecar_app:app --host 127.0.0.1 --port 8002' -WindowStyle Hidden -WorkingDirectory 'C:\Users\yaduv\.gemini\antigravity\scratch\chroma-phase2-sidecar' }; if (Test-Path 'C:\Users\yaduv\.gemini\antigravity\scratch\chroma-phase3-sidecar\.venv\Scripts\python.exe') { Start-Process -FilePath 'C:\Users\yaduv\.gemini\antigravity\scratch\chroma-phase3-sidecar\.venv\Scripts\python.exe' -ArgumentList '-m uvicorn src.phase3_app:app --host 127.0.0.1 --port 8003' -WindowStyle Hidden -WorkingDirectory 'C:\Users\yaduv\.gemini\antigravity\scratch\chroma-phase3-sidecar' }; Start-Sleep -Seconds 2; Start-Process -FilePath 'C:\chroma-agent-alpha\venv\Scripts\python.exe' -ArgumentList 'C:\chroma-agent-alpha\scripts\pipeline_server.py' -WindowStyle Hidden -WorkingDirectory 'C:\chroma-agent-alpha'; Start-Sleep -Seconds 2; Start-Process -FilePath 'cmd.exe' -ArgumentList '/c set NODES_EXCLUDE=[] && n8n start' -WindowStyle Hidden -WorkingDirectory 'C:\chroma-agent-alpha'"
 
 echo.
 echo ========================================================
 echo  All services triggered in the background!
 echo    - LiteLLM Proxy:     http://localhost:4000
 echo    - Pipeline Server:   http://localhost:8001 (Dashboard)
+echo    - Phase 2 Sidecar:   http://127.0.0.1:8002
+echo    - Phase 3 Sidecar:   http://127.0.0.1:8003
 echo    - n8n Workflow:      http://localhost:5678
 echo ========================================================
 echo.

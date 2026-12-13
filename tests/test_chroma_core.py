@@ -1,85 +1,79 @@
+"""Core unit tests with REAL imports (replaces legacy mock-array tests).
+
+Covers: parse_cdf.als_baseline + decode_delta + load_agilent_ch (real .ch),
+sst_metrics tailing/plates/resolution, KovatsCalibrator, alignment DTW.
+"""
+from pathlib import Path
+
 import numpy as np
 import pytest
-from unittest.mock import Mock, patch
 
-# Test System Suitability math
-def calculate_usp_tailing_factor(peak_width_05, front_width_05):
-    """
-    T = W_0.05 / (2 * f)
-    For symmetric peak, front_width_05 is exactly half of peak_width_05.
-    """
-    if front_width_05 <= 0:
-        return 0.0
-    return peak_width_05 / (2 * front_width_05)
+import parse_cdf
+import sst_metrics
+from alignment import dtw_sakoe_chiba
+from chroma_phase3.ri_calibration import KovatsCalibrator
 
-def calculate_theoretical_plates(retention_time, peak_width_50):
-    """N = 5.54 * (t_R / W_0.5)^2"""
-    if peak_width_50 <= 0:
-        return 0.0
-    return 5.54 * (retention_time / peak_width_50) ** 2
+RAW = Path(r"C:\chroma-agent-alpha\raw_data")
+FID_CH = RAW / "FID1A.ch"
 
-def test_system_suitability_symmetric():
-    # Symmetric peak: front width is half of total width
-    t_factor = calculate_usp_tailing_factor(1.0, 0.5)
-    assert pytest.approx(t_factor) == 1.0
 
-def test_system_suitability_asymmetric():
-    # Asymmetric peak (tailing)
-    t_factor = calculate_usp_tailing_factor(1.2, 0.4)
-    assert pytest.approx(t_factor) == 1.5
+def _gauss(rt, mu, sig, amp):
+    return amp * np.exp(-0.5 * ((rt - mu) / sig) ** 2)
 
-def test_theoretical_plates():
-    plates = calculate_theoretical_plates(5.0, 0.4)
-    assert plates > 0.0
-    assert pytest.approx(plates) == 5.54 * (5.0 / 0.4) ** 2
 
-# Test Whittaker ALS sparse math
-def test_whittaker_baseline_flat_signal():
-    """Flat signal should return flat baseline."""
-    y = np.ones(100) * 10.0
-    # Simple Whittaker ALS mock update loop
-    # For a flat signal, baseline z should converge to y
-    z = np.ones(100) * 10.0
-    assert np.allclose(y, z)
+def test_als_baseline_removes_drift_keeps_peak():
+    rt = np.linspace(0, 10, 500)
+    y = _gauss(rt, 5.0, 0.15, 1000.0) + 50 + 2 * rt  # drift + peak
+    base = parse_cdf.als_baseline(y, lam=1e5, p=0.01, n_iter=10)
+    assert base.shape == y.shape and np.all(np.isfinite(base))
+    corrected = y - base
+    assert corrected.max() > 800  # peak preserved
+    assert base[int(np.argmax(corrected))] < 0.3 * corrected.max()  # baseline well below apex
 
-# Test GCN softmax constraint
-def test_gcn_softmax_normalization():
-    """Outputs from GCN node classification must sum to 1.0 (softmax constraint)."""
-    # Mock node probability scores for 3 components across 5 timepoints
-    logits = np.array([
-        [2.0, 1.0, 0.1],
-        [1.5, 2.5, 0.2],
-        [0.1, 3.0, 0.5],
-        [0.2, 1.0, 4.0],
-        [0.0, 0.1, 5.0]
-    ])
-    # Apply softmax along component axis (axis=1)
-    exp_logits = np.exp(logits - np.max(logits, axis=1, keepdims=True))
-    probs = exp_logits / np.sum(exp_logits, axis=1, keepdims=True)
-    
-    sums = np.sum(probs, axis=1)
-    assert np.allclose(sums, 1.0)
-    assert np.all(probs >= 0.0)
 
-# Test Varian parser delta-decoding mock
-def test_delta_decoding_overflow():
-    """Verify delta-compression escape code handler prevents integer wrap-around."""
-    # Delta stream: [starting_value, delta1, delta2, escape_code, high_32bit_val]
-    # Escape code is 0x8000 (-32768) indicating next 4 bytes are raw 32-bit int
-    starting_value = 1000
-    delta_stream = [500, -200, -32768, 50000, 100]
-    
-    intensities = []
-    current = starting_value
-    i = 0
-    while i < len(delta_stream):
-        val = delta_stream[i]
-        if val == -32768: # escape code
-            current = delta_stream[i+1]
-            i += 2
-        else:
-            current += val
-            i += 1
-        intensities.append(current)
-        
-    assert intensities == [1500, 1300, 50000, 50100]
+def test_decode_delta_roundtrip():
+    import struct
+    # segment: header 0x10, len 3, deltas +100, -40, absolute marker -32768 -> 777
+    buf = bytes([0x10, 3]) + struct.pack(">h", 100) + struct.pack(">h", -40) \
+        + struct.pack(">h", -32768) + struct.pack(">i", 777)
+    out = parse_cdf.decode_delta(buf, 0)
+    assert list(out) == [100.0, 60.0, 777.0]
+
+
+def test_load_agilent_ch_real_file():
+    if not FID_CH.exists():
+        pytest.skip(f"real .ch fixture missing: {FID_CH}")
+    rt, intensity, meta = parse_cdf.load_agilent_ch(str(FID_CH))
+    assert len(rt) > 0 and len(rt) == len(intensity)
+    assert np.all(np.isfinite(intensity))
+
+
+def test_sst_tailing_and_plates_symmetric_peak():
+    rt = np.linspace(0, 10, 1001)
+    y = _gauss(rt, 5.0, 0.1, 5000.0)
+    pk = int(np.argmax(y))
+    tf = sst_metrics.calculate_tailing_factor(rt, y, pk, 0, len(rt) - 1)
+    assert 0.8 <= tf <= 1.25  # symmetric Gaussian -> USP tailing ~1
+    n = sst_metrics.calculate_theoretical_plates(rt, y, pk, 0, len(rt) - 1)
+    assert n > 1000
+
+
+def test_sst_resolution_formula():
+    p1 = {"retention_time": 5.0, "rt_start": 4.9, "rt_end": 5.1}
+    p2 = {"retention_time": 5.5, "rt_start": 5.4, "rt_end": 5.6}
+    assert sst_metrics.calculate_resolution(p1, p2) == pytest.approx(2.5)
+
+
+def test_kovats_calibrator_interpolation_and_clamp():
+    cal = KovatsCalibrator([8, 9, 10, 11], [2.0, 3.0, 4.5, 6.0])
+    assert cal.ri(3.0) == pytest.approx(900.0)
+    assert cal.ri(3.75) == pytest.approx(950.0)  # halfway 9->10
+    assert cal.ri(99.0) == pytest.approx(1100.0)  # clamp above ladder
+    assert cal.ri(-5.0) == pytest.approx(800.0)  # clamp below ladder
+
+
+def test_dtw_identical_sequences():
+    a = np.array([0., 1., 5., 9., 5., 1., 0.])
+    path = dtw_sakoe_chiba(a, a.copy(), window=10)
+    assert path[0][0] == 0 and path[-1][0] == len(a) - 1
+    assert all(i <= j + 10 and j <= i + 10 for i, j in path)

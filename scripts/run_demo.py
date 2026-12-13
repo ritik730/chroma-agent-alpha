@@ -138,7 +138,7 @@ def simulate_gnn_deconvolution(t, y_corrected, peak_idx, area_raw):
         import torch
         import torch_geometric
         torch_available = True
-    except ImportError:
+    except Exception:  # torch/PyG optional; Phase 3 path is NNLS/VarPro-EMG
         pass
         
     if torch_available:

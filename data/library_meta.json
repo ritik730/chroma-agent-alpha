@@ -1,0 +1,30 @@
+{
+  "build_hash": "36a16c3c15221d038b43e0e8feec5c402644bb2ae383f08d904a5d8d69a93384",
+  "counts": {
+    "inputs": {
+      "GCMS DB-Public-KovatsRI-VS3.msp": 28220,
+      "GCMS DB-Public-FiehnRI-VS3.msp": 28220,
+      "MassBank_GC_EI_2026.11.msp": 13641,
+      "GCMS_DB_FiehnBinbase-KovatRI-VS2.msp": 1021,
+      "GCMS_DB_MoNA-Volatile-KovatsRI.msp": 212,
+      "FukusakiLab_GCMSLibraryHe20240606.msp": 610
+    },
+    "total_parsed": 71924,
+    "dropped_ei": 0,
+    "dropped_blocked": 50,
+    "dropped_sparse": 10,
+    "deduped": 59133,
+    "ri_outliers": 29130,
+    "kept": 12731
+  },
+  "sources": [
+    "C:\\Users\\yaduv\\Desktop\\Claude COde\\chroma-phase3\\libraries\\GCMS DB-Public-KovatsRI-VS3.msp",
+    "C:\\Users\\yaduv\\Desktop\\Claude COde\\chroma-phase3\\libraries\\GCMS DB-Public-FiehnRI-VS3.msp",
+    "C:\\Users\\yaduv\\Desktop\\Claude COde\\chroma-phase3\\libraries\\MassBank_GC_EI_2026.11.msp",
+    "C:\\Users\\yaduv\\Desktop\\Claude COde\\chroma-phase3\\data\\libraries\\GCMS_DB_FiehnBinbase-KovatRI-VS2.msp",
+    "C:\\Users\\yaduv\\Desktop\\Claude COde\\chroma-phase3\\data\\libraries\\GCMS_DB_MoNA-Volatile-KovatsRI.msp",
+    "C:\\Users\\yaduv\\Desktop\\Claude COde\\chroma-phase3\\data\\libraries\\FukusakiLab_GCMSLibraryHe20240606.msp"
+  ],
+  "sqlite": "C:\\Users\\yaduv\\Desktop\\Claude COde\\chroma-phase3\\data\\library_curated.sqlite",
+  "npz": "C:\\Users\\yaduv\\Desktop\\Claude COde\\chroma-phase3\\data\\library_curated.npz"
+}

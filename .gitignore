@@ -18,3 +18,7 @@ processed_results/*
 # Ignore scratch benchmark spreadsheet
 scratch_comparison_results.xlsx
 
+# Ignore test cache and Phase 3 rollback backups / quarantined dummy files
+.pytest_cache/
+_phase3_backup_*/
+

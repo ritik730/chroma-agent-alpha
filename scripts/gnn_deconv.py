@@ -1,503 +1,365 @@
+"""Phase 3 drop-in replacement for Chroma `scripts/gnn_deconv.py`.
+
+Preserves Chroma contract:
+  deconvolve_peaks(peaks_data: dict) -> dict with keys
+      sample_id, deconvolution, n_regions, n_coeluting_regions,
+      peaks (deconvolved component peak dicts), region_diagnostics, model_config
+  Populates SST metrics (`resolution`, `tailing_factor`, `theoretical_plates`,
+  `signal_to_noise`) via `sst_metrics` when available.
+  CLI writes `$CHROMA_BASE_DIR/processed/.cache/{sample_id}_deconvolved.json`.
 """
-gnn_deconv.py — Graph Neural Network deconvolution for co-eluting chromatographic peaks.
-Uses torch-geometric GCN/GAT to separate mixed signals into pure-component spectra.
-
-Pipeline position: parse_cdf.py → gnn_deconv.py → spectral_match.py
-Input: peaks + raw signal from parse_cdf.py output
-Output: deconvolved peak assignments with softmax-validated component probabilities
-
-Architecture:
-  - Nodes: data points in co-eluting regions (m/z, intensity, RT features)
-  - Edges: temporal proximity + spectral correlation between points
-  - Model: 2-layer GCN with softmax output for component assignment
-
-Usage:
-  python scripts/gnn_deconv.py processed/test_ethanol_mix.json
-"""
-import json
+from __future__ import annotations
 import os
 import sys
 from pathlib import Path
 
 import numpy as np
-import scipy.optimize as opt
-import scipy.special as special
-import torch
-import torch.nn.functional as F
-from torch_geometric.data import Data
-from torch_geometric.nn import GCNConv
-import sst_metrics
 
-BASE_DIR = Path(os.environ.get("CHROMA_BASE_DIR", Path(__file__).parent.parent))
-PROC_DIR = BASE_DIR / "processed" / ".cache"
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+if str(_HERE.parent) not in sys.path:
+    sys.path.insert(0, str(_HERE.parent))
 
-TEMPORAL_PROXIMITY_THRESHOLD = 0.5
-CORRELATION_THRESHOLD = 0.3
-HIDDEN_DIM = 32
-EPOCHS = 100
-LR = 0.01
+from chroma_phase3.deconv_v2 import deconv_region, scans_to_matrix  # noqa: E402
+from chroma_phase3.parse_cdf_v2 import read_cdf  # noqa: E402
+
+try:
+    import sst_metrics  # noqa: E402
+except Exception:
+    sst_metrics = None
 
 
-def emg_model(t: np.ndarray, h: float, t_R: float, sigma: float, tau: float) -> np.ndarray:
-    """Exponentially Modified Gaussian (EMG) model."""
-    sigma = max(1e-6, sigma)
-    tau = max(1e-6, tau)
-    term_a = (sigma ** 2) / (2.0 * (tau ** 2)) - (t - t_R) / tau
-    term_b = sigma / (np.sqrt(2.0) * tau) - (t - t_R) / (np.sqrt(2.0) * sigma)
-    term_a = np.clip(term_a, -100.0, 100.0)
-    return h * (sigma / tau) * np.sqrt(np.pi / 2.0) * np.exp(term_a) * special.erfc(term_b)
+def _reload_scans(peaks_data):
+    """Reload raw scans read-only from meta.source_file (.cdf) in subprocess CLI mode."""
+    src = (peaks_data.get("meta") or {}).get("source_file")
+    if not src or Path(src).suffix.lower() != ".cdf" or not Path(src).is_file():
+        return None
+    try:
+        data = read_cdf(src)
+    except Exception:
+        return None
+    return (data.get("scans") or None)
 
 
-def fit_multi_emg(t: np.ndarray, *params) -> np.ndarray:
-    """Sum of multiple EMG peaks."""
-    n_comps = len(params) // 4
-    total = np.zeros_like(t)
-    for c in range(n_comps):
-        offset = c * 4
-        h, t_R, sigma, tau = params[offset:offset+4]
-        total += emg_model(t, h, t_R, sigma, tau)
-    return total
+def _global_index(local_idx, mask, rt_array, rt_min):
+    """Map region-local apex_scan to a global index into the full rt axis."""
+    if mask is not None and len(mask):
+        return int(mask[int(local_idx)])
+    if len(rt_array):
+        return int(np.abs(rt_array - float(rt_min)).argmin())
+    return int(local_idx)
 
 
-class PeakDeconvGCN(torch.nn.Module):
-    """2-layer GCN for assigning data points to pure-component peaks."""
-
-    def __init__(self, in_features: int, hidden_dim: int, n_components: int):
-        super().__init__()
-        self.conv1 = GCNConv(in_features, hidden_dim)
-        self.conv2 = GCNConv(hidden_dim, n_components)
-
-    def forward(self, data: Data) -> torch.Tensor:
-        x, edge_index = data.x, data.edge_index
-        x = self.conv1(x, edge_index)
-        x = F.relu(x)
-        x = F.dropout(x, p=0.2, training=self.training)
-        x = self.conv2(x, edge_index)
-        return F.softmax(x, dim=1)
+def _bounds(p):
+    """Return (rt_start, rt_end) supporting legacy and alias boundary keys."""
+    s = p.get("rt_start", p.get("peak_start_time", p.get("retention_time", 0.0)))
+    e = p.get("rt_end", p.get("peak_end_time", p.get("retention_time", 0.0)))
+    return float(s), float(e)
 
 
-def find_coeluting_regions(peaks: list[dict]) -> list[list[int]]:
-    """Identify clusters of peaks whose RT ranges overlap (co-elution)."""
-    if len(peaks) <= 1:
-        return [[i] for i in range(len(peaks))]
-
-    sorted_idx = sorted(range(len(peaks)), key=lambda i: peaks[i]["rt_start"])
-    regions = []
-    current_region = [sorted_idx[0]]
-    current_end = peaks[sorted_idx[0]]["rt_end"]
-
-    for idx in sorted_idx[1:]:
-        if peaks[idx]["rt_start"] < current_end:
-            current_region.append(idx)
-            current_end = max(current_end, peaks[idx]["rt_end"])
+def _group_regions(peaks):
+    order = sorted(range(len(peaks)), key=lambda i: _bounds(peaks[i])[0])
+    regions, cur, cur_end = [], [], -1e18
+    for i in order:
+        start, end = _bounds(peaks[i])
+        if cur and start < cur_end:
+            cur.append(i)
+            cur_end = max(cur_end, end)
         else:
-            regions.append(current_region)
-            current_region = [idx]
-            current_end = peaks[idx]["rt_end"]
-    regions.append(current_region)
-
+            if cur:
+                regions.append(cur)
+            cur = [i]
+            cur_end = end
+    if cur:
+        regions.append(cur)
     return regions
 
 
-def calculate_region_spectral_similarity(peaks: list[dict], region_indices: list[int]) -> float:
-    """Calculate the average pairwise cosine similarity between apex spectra of the peaks in this region."""
-    n_peaks = len(region_indices)
-    if n_peaks < 2:
-        return 0.0
 
-    spectra = []
-    for idx in region_indices:
-        if idx >= len(peaks):
-            continue
-        peak = peaks[idx]
-        mz = peak.get("mz_values", [])
-        intensities = peak.get("intensity_values", [])
-        if not mz or mz == [0.0]:
-            continue
-        # Align spectra on an integer grid
-        vec = {}
-        for m, val in zip(mz, intensities):
-            int_mz = int(round(m))
-            vec[int_mz] = vec.get(int_mz, 0.0) + val
-        spectra.append(vec)
-
-    if len(spectra) < 2:
-        return 0.0
-
-    similarities = []
-    for i in range(len(spectra)):
-        for j in range(i + 1, len(spectra)):
-            vec1 = spectra[i]
-            vec2 = spectra[j]
-            mzs = set(vec1.keys()).union(set(vec2.keys()))
-            dot = sum(vec1.get(m, 0.0) * vec2.get(m, 0.0) for m in mzs)
-            norm1 = np.sqrt(sum(v**2 for v in vec1.values()))
-            norm2 = np.sqrt(sum(v**2 for v in vec2.values()))
-            if norm1 > 0 and norm2 > 0:
-                sim = dot / (norm1 * norm2)
-                similarities.append(sim)
-            else:
-                similarities.append(1.0)
-                
-    return float(np.mean(similarities)) if similarities else 0.0
+def _is_1d_peak(p):
+    mz = p.get("mz_values") or []
+    return (not mz) or (len(mz) == 1 and float(mz[0]) == 0.0)
 
 
-def build_graph_from_region(
-    rt_array: np.ndarray,
-    intensity_array: np.ndarray,
-    peaks: list[dict],
-    region_indices: list[int],
-) -> tuple[Data, np.ndarray]:
-    """Build a PyG graph from a co-eluting region.
+def _deconv_1d_region(rt_array, scans, peaks_data, region_indices, peaks, lo, hi):
+    """Deterministic multi-EMG fit on TIC reconstructed from scans (or peaks_data tic keys).
 
-    Nodes: sampled data points in the region's RT window.
-    Features: [normalized_rt, normalized_intensity, rt_gradient].
-    Edges: connect points within temporal proximity threshold.
+    1D/FID overlapping peaks carry no m/z spectra, so MS deconvolution is
+    impossible; fit sum-of-EMG profiles to the TIC instead. Returns [] when
+    no TIC signal is available (caller then emits skipped_1d_no_ms).
+    Component.area follows gnn_deconv convention (emitted area = area*100).
     """
-    region_peaks = [peaks[i] for i in region_indices]
-    rt_min = min(p["rt_start"] for p in region_peaks)
-    rt_max = max(p["rt_end"] for p in region_peaks)
+    from types import SimpleNamespace
+    from scipy.optimize import least_squares
+    from chroma_phase3.deconv_v2 import emg_profile
 
-    mask = (rt_array >= rt_min) & (rt_array <= rt_max)
-    region_rt = rt_array[mask]
-    region_int = intensity_array[mask]
+    rt_array = np.asarray(rt_array, float)
+    tic = None
+    if scans is not None and len(scans) == len(rt_array):
+        cand = np.array([float(np.sum(s[1])) if len(s[1]) else 0.0 for s in scans], float)
+        if cand.max() > 0:
+            tic = cand
+    if tic is None:
+        for key in ("tic", "intensities", "intensity", "signal"):
+            v = peaks_data.get(key)
+            if v is not None and len(v) == len(rt_array):
+                tic = np.asarray(v, float)
+                break
+    if tic is None or len(rt_array) < 6:
+        return []
+    mask = np.where((rt_array >= lo) & (rt_array <= hi))[0]
+    if len(mask) < 6:
+        return []
+    x = rt_array[mask]
+    y = tic[mask]
+    dt = float(np.median(np.diff(x))) if len(x) > 1 else 0.01
+    k = len(region_indices)
+    x0, lo_b, hi_b = [], [], []
+    for i in region_indices:
+        mu0 = float(peaks[i].get("retention_time", x[len(x) // 2]))
+        amp0 = float(peaks[i].get("peak_height_mAU", y.max() or 1.0))
+        x0 += [mu0, max(dt * 2, 1e-4), max(dt * 3, 1e-4), max(amp0, 1e-6)]
+        lo_b += [float(x.min()), max(dt * 0.25, 1e-6), 1e-5, 0.0]
+        hi_b += [float(x.max()), max(float(np.ptp(x)), dt), max(float(np.ptp(x)) * 5, dt), max(amp0 * 10, 1.0)]
 
-    if len(region_rt) < 2:
-        return None, None
+    def model(th):
+        out = np.zeros_like(x)
+        for c in range(k):
+            out = out + emg_profile(x, th[4 * c], th[4 * c + 1], th[4 * c + 2], th[4 * c + 3])
+        return out
 
-    max_points = 200
-    if len(region_rt) > max_points:
-        step = len(region_rt) // max_points
-        region_rt = region_rt[::step]
-        region_int = region_int[::step]
-
-    rt_norm = (region_rt - rt_min) / max(rt_max - rt_min, 1e-8)
-    int_max = region_int.max() if region_int.max() > 0 else 1.0
-    int_norm = region_int / int_max
-
-    gradient = np.gradient(int_norm)
-    gradient = gradient / (np.abs(gradient).max() + 1e-8)
-
-    features = np.column_stack([rt_norm, int_norm, gradient])
-    x = torch.tensor(features, dtype=torch.float32)
-
-    # Adaptive GNN Proximity Thresholding calculations
-    avg_spec_corr = calculate_region_spectral_similarity(peaks, region_indices)
-    rt_span = max(rt_max - rt_min, 1e-8)
-    widths = [(p["rt_end"] - p["rt_start"]) for p in region_peaks]
-    avg_width_norm = float(np.mean(widths) / rt_span) if rt_span > 0 else 0.5
-
-    # Design adaptive rule:
-    # 1. Base threshold scales with average normalized peak width.
-    # 2. Shrinks with component count (density) to prevent over-smoothing.
-    # 3. Shrinks with spectral similarity to force localization for difficult separations.
-    base_thresh = avg_width_norm * 1.5
-    scale_components = 1.0 / np.sqrt(len(region_indices))
-    scale_spectral = 1.0 - 0.25 * avg_spec_corr
-    adaptive_proximity_threshold = base_thresh * scale_components * scale_spectral
-    adaptive_proximity_threshold = float(np.clip(adaptive_proximity_threshold, 0.1, 0.7))
-
-    edges_src, edges_dst = [], []
-    n_points = len(region_rt)
-    for i in range(n_points):
-        for j in range(i + 1, min(i + 20, n_points)):
-            rt_dist = abs(rt_norm[i] - rt_norm[j])
-            if rt_dist < adaptive_proximity_threshold:
-                edges_src.extend([i, j])
-                edges_dst.extend([j, i])
-
-    if not edges_src:
-        for i in range(n_points - 1):
-            edges_src.extend([i, i + 1])
-            edges_dst.extend([i + 1, i])
-
-    edge_index = torch.tensor([edges_src, edges_dst], dtype=torch.long)
-
-    n_components = len(region_indices)
-    labels = torch.zeros(n_points, dtype=torch.long)
-    for comp_idx, peak in enumerate(region_peaks):
-        peak_rt = peak["retention_time"]
-        distances = np.abs(region_rt - peak_rt)
-        nearest = distances.argmin()
-        window = max(1, n_points // (n_components * 3))
-        start = max(0, nearest - window)
-        end = min(n_points, nearest + window + 1)
-        labels[start:end] = comp_idx
-
-    data = Data(x=x, edge_index=edge_index, y=labels)
-    data.n_components = n_components
-    data.adaptive_proximity_threshold = adaptive_proximity_threshold
-    data.avg_spec_corr = avg_spec_corr
-
-    return data, region_rt
+    try:
+        sol = least_squares(lambda th: model(th) - y, x0, bounds=(lo_b, hi_b), max_nfev=2000)
+    except Exception:
+        return []
+    rel = float(np.linalg.norm(model(sol.x) - y) / (np.linalg.norm(y) + 1e-12))
+    if rel > 0.35:
+        return []
+    comps = []
+    for c in range(k):
+        prof = emg_profile(x, sol.x[4 * c], sol.x[4 * c + 1], sol.x[4 * c + 2], sol.x[4 * c + 3])
+        apex_local = int(np.argmax(prof))
+        comps.append(SimpleNamespace(
+            rt_min=float(x[apex_local]), apex_scan=int(mask[apex_local]),
+            mz_values=[0.0], intensity_values=[float(prof.max())],
+            area=float(np.trapezoid(np.maximum(prof, 0), x)) / 100.0,
+            area_source="emg_1d", emg_fallback=False, residual_fraction=rel))
+    return comps
 
 
-def train_deconv_model(data: Data) -> PeakDeconvGCN:
-    """Train a GCN model to deconvolve a co-eluting region."""
-    n_components = data.n_components
-    in_features = data.x.shape[1]
+def _attach_sst(out_peaks, rt_array, scans):
+    """Attach Chroma SST metrics (resolution, tailing, plates, S/N) when computable."""
+    if sst_metrics is None or not out_peaks:
+        return
+    tic = None
+    if scans is not None and len(rt_array) and len(scans) == len(rt_array):
+        tic = np.array([float(np.sum(ints)) for _, ints in scans], dtype=float)
+    peak_regions = []
+    if len(rt_array):
+        for p in out_peaks:
+            s_idx = int(np.searchsorted(rt_array, float(p.get("rt_start", p["retention_time"])), side="left"))
+            e_idx = int(np.searchsorted(rt_array, float(p.get("rt_end", p["retention_time"])), side="right")) - 1
+            peak_regions.append((max(0, min(s_idx, len(rt_array) - 1)), max(0, min(e_idx, len(rt_array) - 1))))
 
-    model = PeakDeconvGCN(in_features, HIDDEN_DIM, n_components)
-    optimizer = torch.optim.Adam(model.parameters(), lr=LR, weight_decay=1e-4)
-
-    model.train()
-    for epoch in range(EPOCHS):
-        optimizer.zero_grad()
-        out = model(data)
-        loss = F.cross_entropy(out, data.y)
-        loss.backward()
-        optimizer.step()
-
-    return model
-
-
-def validate_softmax(predictions: torch.Tensor) -> bool:
-    """Loop 2 constraint: softmax outputs must sum to 1.0 per node."""
-    row_sums = predictions.sum(dim=1)
-    return torch.allclose(row_sums, torch.ones_like(row_sums), atol=1e-5)
+    for idx, p in enumerate(out_peaks):
+        if tic is not None and len(rt_array):
+            pidx = max(0, min(int(p.get("peak_index", 0)), len(rt_array) - 1))
+            s_idx, e_idx = peak_regions[idx]
+            p["tailing_factor"] = sst_metrics.calculate_tailing_factor(rt_array, tic, pidx, s_idx, e_idx)
+            p["theoretical_plates"] = sst_metrics.calculate_theoretical_plates(rt_array, tic, pidx, s_idx, e_idx)
+            p["signal_to_noise"] = sst_metrics.calculate_signal_to_noise(
+                tic, float(p.get("peak_height_mAU", 0.0)), peak_regions
+            )
+        else:
+            p.setdefault("tailing_factor", 1.0)
+            p.setdefault("theoretical_plates", 0)
+            p.setdefault("signal_to_noise", 0.0)
+        p["resolution"] = sst_metrics.calculate_resolution(out_peaks[idx - 1], p) if idx > 0 else 0.0
 
 
 def deconvolve_peaks(peaks_data: dict) -> dict:
-    """Full GNN deconvolution pipeline."""
+    """Deconvolve co-eluting regions with deterministic NNLS/MCR-ALS + VarPro-EMG."""
     peaks = peaks_data.get("peaks", [])
-    rt_array = np.array(peaks_data.get("retention_time", []))
-    sample_id = peaks_data["sample_id"]
+    sample_id = peaks_data.get("sample_id", "unknown")
+    rt_array = np.asarray(peaks_data.get("retention_time", []), float)
+    scans = peaks_data.get("_scans_mzinten")
+    if scans is None:
+        scans = _reload_scans(peaks_data)
 
     if len(peaks) < 2:
+        _attach_sst(peaks, rt_array, scans)
         return {
             "sample_id": sample_id,
             "deconvolution": "skipped",
             "reason": "fewer than 2 peaks, no co-elution possible",
             "peaks": peaks,
         }
-
-    baseline_corrected = peaks_data.get("baseline_corrected", False)
-    if not baseline_corrected:
+    if not peaks_data.get("baseline_corrected", False):
         return {
             "sample_id": sample_id,
             "deconvolution": "error",
             "reason": "input must be baseline-corrected",
         }
 
-    total_area = peaks_data.get("trapz_validation", {}).get("total_signal_area", 0)
-    intensity_array = np.zeros_like(rt_array)
-    for p in peaks:
-        idx = p.get("peak_index", 0)
-        if idx < len(intensity_array):
-            intensity_array[idx] = p.get("peak_height_mAU", 0)
+    regions = _group_regions(peaks)
+    out_peaks, diagnostics = [], []
+    used_idx = set()
 
-    if len(rt_array) > 0 and total_area > 0:
-        scale = total_area / max(np.trapezoid(intensity_array, rt_array), 1e-8)
-        intensity_array = intensity_array * min(scale, 10.0)
-
-    regions = find_coeluting_regions(peaks)
-
-    deconv_results = []
-    region_diagnostics = []
     for region_idx, region_indices in enumerate(regions):
         if len(region_indices) < 2:
             for pi in region_indices:
-                deconv_results.append({
+                s_, e_ = _bounds(peaks[pi])
+                p = {
                     **peaks[pi],
                     "component_id": 0,
                     "component_purity": 1.0,
                     "coeluting": False,
                     "region_id": region_idx,
-                })
+                    "rt_start": round(s_, 4),
+                    "rt_end": round(e_, 4),
+                }
+                out_peaks.append(p)
+                if p.get("peak_index") is not None:
+                    used_idx.add(int(p["peak_index"]))
             continue
 
-        graph_data, region_rt = build_graph_from_region(
-            rt_array, intensity_array, peaks, region_indices
-        )
+        lo = min(_bounds(peaks[i])[0] for i in region_indices)
+        hi = max(_bounds(peaks[i])[1] for i in region_indices)
+        comps = []
+        mask = None
+        _region_is_1d = all(_is_1d_peak(peaks[i]) for i in region_indices)
+        try:
+            if not _region_is_1d and scans is not None and len(rt_array) and len(scans) == len(rt_array):
+                mask = np.where((rt_array >= lo) & (rt_array <= hi))[0]
+                if len(mask) >= 6:
+                    X, mz_axis = scans_to_matrix([scans[i] for i in mask])
+                    comps = deconv_region(
+                        rt_array[mask], X, mz_axis, max_components=min(5, len(region_indices) + 2)
+                    )
+            if not comps:
+                apex_rts = [peaks[i].get("retention_time", 0.0) for i in region_indices]
+                mzset = sorted(
+                    {
+                        int(round(float(m)))
+                        for i in region_indices
+                        for m in (peaks[i].get("mz_values") or [])
+                        if float(m) > 0
+                    }
+                )
+                if mzset and len(apex_rts) >= 2:
+                    mz_axis = np.asarray(mzset, float)
+                    midx = {int(m): j for j, m in enumerate(mz_axis)}
+                    X = np.zeros((len(apex_rts), len(mz_axis)))
+                    for r, i in enumerate(region_indices):
+                        for m, v in zip(peaks[i].get("mz_values") or [], peaks[i].get("intensity_values") or []):
+                            j = midx.get(int(round(float(m))))
+                            if j is not None:
+                                X[r, j] = max(X[r, j], float(v))
+                    comps = deconv_region(
+                        np.asarray(apex_rts, float), X, mz_axis, max_components=min(5, len(region_indices) + 2)
+                    )
+        except Exception as e:
+            diagnostics.append({"region_id": region_idx, "error": str(e)})
+            comps = []
 
-        if graph_data is None:
+        if not comps and _region_is_1d:
+            try:
+                comps = _deconv_1d_region(rt_array, scans, peaks_data, region_indices, peaks, lo, hi)
+            except Exception:
+                comps = []
+        if not comps:
+            _status = "skipped_1d_no_ms" if _region_is_1d else "insufficient_data"
+            _purity = None if _region_is_1d else 0.5
             for pi in region_indices:
-                deconv_results.append({
+                s_, e_ = _bounds(peaks[pi])
+                p = {
                     **peaks[pi],
                     "component_id": 0,
-                    "component_purity": 0.5,
+                    "component_purity": _purity,
                     "coeluting": True,
                     "region_id": region_idx,
-                    "deconv_status": "insufficient_data",
-                })
+                    "deconv_status": _status,
+                    "rt_start": round(s_, 4),
+                    "rt_end": round(e_, 4),
+                }
+                out_peaks.append(p)
+                if p.get("peak_index") is not None:
+                    used_idx.add(int(p["peak_index"]))
             continue
 
-        model = train_deconv_model(graph_data)
-        model.eval()
-        with torch.no_grad():
-            predictions = model(graph_data)
+        diagnostics.append({"region_id": region_idx, "n_components": len(comps), "input_peaks": len(region_indices)})
+        for cid, c in enumerate(comps):
+            gidx = _global_index(c.apex_scan, mask, rt_array, c.rt_min)
+            probe = gidx
+            while probe in used_idx and probe < max(len(rt_array) - 1, gidx):
+                probe += 1
+            if probe in used_idx and probe > 0:
+                probe -= 1
+                while probe in used_idx and probe > 0:
+                    probe -= 1
+            used_idx.add(probe)
 
-        softmax_valid = validate_softmax(predictions)
+            cs = float(getattr(c, "rt_start", 0.0) or 0.0)
+            ce = float(getattr(c, "rt_end", 0.0) or 0.0)
+            if not (cs < ce):
+                cs, ce = float(lo), float(hi)
+            if not (cs < ce):
+                step = float(rt_array[1] - rt_array[0]) if len(rt_array) > 1 else 0.01
+                cs, ce = float(c.rt_min), float(c.rt_min) + abs(step or 0.01)
 
-        assignments = predictions.argmax(dim=1).numpy()
-        max_probs = predictions.max(dim=1).values.numpy()
-
-        region_diagnostics.append({
-            "region_id": region_idx,
-            "n_components": len(region_indices),
-            "avg_spectral_similarity": round(float(graph_data.avg_spec_corr), 4),
-            "adaptive_proximity_threshold": round(float(graph_data.adaptive_proximity_threshold), 4),
-        })
-
-        # Run EMG Curve Fitting on the region
-        rt_min = min(peaks[pi]["rt_start"] for pi in region_indices)
-        rt_max = max(peaks[pi]["rt_end"] for pi in region_indices)
-        mask = (rt_array >= rt_min) & (rt_array <= rt_max)
-        region_full_rt = rt_array[mask]
-        region_full_int = intensity_array[mask]
-        
-        p0 = []
-        bounds_min = []
-        bounds_max = []
-        n_components = len(region_indices)
-        
-        for pi in region_indices:
-            h_guess = peaks[pi]["peak_height_mAU"]
-            tr_guess = peaks[pi]["retention_time"]
-            w_guess = max(0.01, (peaks[pi]["rt_end"] - peaks[pi]["rt_start"]) / 4.0)
-            p0.extend([h_guess, tr_guess, w_guess, 0.05])
-            bounds_min.extend([0.0, rt_min - 0.2, 1e-4, 1e-4])
-            bounds_max.extend([np.inf, rt_max + 0.2, 2.0, 2.0])
-            
-        fit_success = False
-        popt = p0
-        # Only attempt non-linear EMG curve fitting for smaller co-eluting regions (<= 5 peaks)
-        # to prevent computational hangs/exponential slowdowns on massive co-eluting clusters.
-        if n_components <= 5 and len(region_full_rt) >= 4 * n_components:
-            try:
-                popt, _ = opt.curve_fit(
-                    fit_multi_emg,
-                    region_full_rt,
-                    region_full_int,
-                    p0=p0,
-                    bounds=(bounds_min, bounds_max),
-                    maxfev=5000
-                )
-                fit_success = True
-            except Exception:
-                popt = p0
-
-        for comp_idx, pi in enumerate(region_indices):
-            comp_mask = assignments == comp_idx
-            purity = float(max_probs[comp_mask].mean()) if comp_mask.any() else 0.5
-            n_assigned = int(comp_mask.sum())
-
-            h_fit, tr_fit, sigma_fit, tau_fit = popt[comp_idx*4 : (comp_idx+1)*4]
-            comp_intensity = emg_model(rt_array, h_fit, tr_fit, sigma_fit, tau_fit)
-            area_fitted = float(np.trapezoid(comp_intensity[mask], rt_array[mask]))
-            height_fitted = float(comp_intensity.max())
-            apex_idx = comp_intensity.argmax()
-            rt_fitted = float(rt_array[apex_idx]) if comp_intensity[apex_idx] > 1e-3 else tr_fit
-            
-            area_gnn = peaks[pi]["peak_area_mAU"] * purity
-            
-            # If fit is successful and reasonable, use it. Otherwise fallback to GNN.
-            final_area = area_fitted if (fit_success and area_fitted > 0.05 * peaks[pi]["peak_area_mAU"]) else area_gnn
-            final_height = height_fitted if (fit_success and height_fitted > 0.05 * peaks[pi]["peak_height_mAU"]) else peaks[pi]["peak_height_mAU"]
-            final_rt = rt_fitted if fit_success else peaks[pi]["retention_time"]
-
-            deconv_results.append({
-                **peaks[pi],
-                "retention_time": round(final_rt, 4),
-                "peak_height_mAU": round(final_height, 4),
-                "peak_area_mAU": round(final_area, 4),
-                "component_id": comp_idx,
-                "component_purity": round(purity, 4),
-                "n_points_assigned": n_assigned,
+            out_peaks.append({
+                "peak_index": int(probe),
+                "retention_time": round(float(c.rt_min), 4),
+                "peak_height_mAU": round(float(max(c.intensity_values or [0.0])), 4),
+                "peak_area_mAU": round(float(c.area * 100.0), 4),
+                "peak_start_time": round(cs, 4),
+                "peak_end_time": round(ce, 4),
+                "rt_start": round(cs, 4),
+                "rt_end": round(ce, 4),
+                "mz_values": [round(float(m), 2) for m in c.mz_values],
+                "intensity_values": [round(float(v), 1) for v in c.intensity_values],
+                "component_id": cid,
+                "component_purity": (None if list(getattr(c, "mz_values", []) or []) == [0.0] else 1.0),
+                "deconv_status": ("emg_1d_fit" if list(getattr(c, "mz_values", []) or []) == [0.0] else "deconvolved"),
                 "coeluting": True,
                 "region_id": region_idx,
-                "softmax_valid": softmax_valid,
-                "emg_fit_success": fit_success,
-                "emg_fit_params": [round(float(v), 5) for v in [h_fit, tr_fit, sigma_fit, tau_fit]] if fit_success else None
+                "area_source": c.area_source,
+                "emg_fallback": bool(c.emg_fallback),
+                "residual_fraction": round(float(c.residual_fraction), 4),
+                "mixed": False,
+                "flank_purity": 1.0,
             })
 
-    # Post-Process System Suitability Metrics for ALL peaks
-    peak_regions = []
-    for p in deconv_results:
-        start_idx = np.abs(rt_array - p["rt_start"]).argmin()
-        end_idx = np.abs(rt_array - p["rt_end"]).argmin()
-        peak_regions.append((start_idx, end_idx))
-        
-    for idx, p in enumerate(deconv_results):
-        peak_index = p["peak_index"]
-        start_idx = np.abs(rt_array - p["rt_start"]).argmin()
-        end_idx = np.abs(rt_array - p["rt_end"]).argmin()
-        
-        if p.get("emg_fit_success") and p.get("emg_fit_params"):
-            h, tr, sigma, tau = p["emg_fit_params"]
-            peak_profile = emg_model(rt_array, h, tr, sigma, tau)
-            tailing = sst_metrics.calculate_tailing_factor(rt_array, peak_profile, peak_index, start_idx, end_idx)
-            plates = sst_metrics.calculate_theoretical_plates(rt_array, peak_profile, peak_index, start_idx, end_idx)
-        else:
-            tailing = 1.0
-            t_apex = p["retention_time"]
-            h = p["peak_height_mAU"]
-            a = p["peak_area_mAU"]
-            plates = int(round(2.0 * np.pi * (t_apex * h / a) ** 2)) if a > 0 else 0
-            plates = min(1000000, plates)
-        sn = sst_metrics.calculate_signal_to_noise(intensity_array, p["peak_height_mAU"], peak_regions)
-        
-        resolution = 0.0
-        if idx > 0:
-            resolution = sst_metrics.calculate_resolution(deconv_results[idx - 1], p)
-            
-        p["tailing_factor"] = tailing
-        p["theoretical_plates"] = plates
-        p["signal_to_noise"] = sn
-        p["resolution"] = resolution
-
+    _attach_sst(out_peaks, rt_array, scans)
     return {
         "sample_id": sample_id,
-        "deconvolution": "complete",
+        "deconvolution": "nnls_mcrals_varpro_emg",
         "n_regions": len(regions),
         "n_coeluting_regions": sum(1 for r in regions if len(r) >= 2),
-        "peaks": deconv_results,
-        "region_diagnostics": region_diagnostics,
+        "peaks": out_peaks,
+        "region_diagnostics": diagnostics,
         "model_config": {
-            "architecture": "GCN (2-layer)",
-            "hidden_dim": HIDDEN_DIM,
-            "epochs": EPOCHS,
-            "temporal_threshold": "adaptive",
+            "architecture": "NNLS/MCR-ALS + VarPro-EMG (no GCN)",
+            "hidden_dim": None,
+            "epochs": None,
+            "temporal_threshold": "overlap-grouped",
         },
     }
 
 
 def main():
+    import json
     if len(sys.argv) < 2:
-        print("Usage: python gnn_deconv.py <peaks.json>")
+        print("usage: gnn_deconv.py <peaks.json>")
         sys.exit(1)
-
-    input_path = Path(sys.argv[1])
-    if not input_path.exists():
-        print(f"File not found: {input_path}")
-        sys.exit(1)
-
-    peaks_data = json.loads(input_path.read_text())
-    result = deconvolve_peaks(peaks_data)
-
-    output_file = PROC_DIR / f"{result['sample_id']}_deconvolved.json"
-    output_file.write_text(json.dumps(result, indent=2))
-
-    print(f"[DECONV] {result['sample_id']}: {result.get('deconvolution', 'unknown')}")
-    if result["deconvolution"] == "complete":
-        print(f"  Regions: {result['n_regions']} total, "
-              f"{result['n_coeluting_regions']} co-eluting")
-        if result.get("region_diagnostics"):
-            print("  Adaptive Thresholding Diagnostics:")
-            for diag in result["region_diagnostics"]:
-                print(f"    Region {diag['region_id']}: {diag['n_components']} peaks | "
-                      f"Avg Spec Sim = {diag['avg_spectral_similarity']:.3f} | "
-                      f"Adaptive Thresh = {diag['adaptive_proximity_threshold']:.3f}")
-        for p in result["peaks"]:
-            status = "co-eluting" if p.get("coeluting") else "pure"
-            print(f"  Peak {p['peak_index']}: RT={p['retention_time']:.2f}min "
-                  f"| {status} | purity={p.get('component_purity', '?'):.3f} "
-                  f"| tailing={p.get('tailing_factor', '?')} "
-                  f"| plates={p.get('theoretical_plates', '?')} "
-                  f"| resolution={p.get('resolution', '?')}")
-    elif result["deconvolution"] == "skipped":
-        print(f"  {result['reason']}")
-    print(f"  → {output_file.name}")
+    data = json.loads(Path(sys.argv[1]).read_text())
+    result = deconvolve_peaks(data)
+    base_dir = Path(os.environ.get("CHROMA_BASE_DIR", Path(__file__).resolve().parent.parent))
+    out = base_dir / "processed" / ".cache" / f"{result['sample_id']}_deconvolved.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(result, indent=2, default=str))
+    print(f"[gnn_deconv v2] {result['sample_id']}: {len(result['peaks'])} components -> {out}")
 
 
 if __name__ == "__main__":

@@ -857,6 +857,7 @@
         <div class="status-container">
             <div id="status-server" class="badge badge-offline"><div class="badge-dot"></div>Server: Checking</div>
             <div id="status-litellm" class="badge badge-offline"><div class="badge-dot"></div>LiteLLM: Checking</div>
+            <div id="status-sidecar" class="badge badge-offline"><div class="badge-dot"></div>AI Sidecar: Checking</div>
             <div id="status-watcher" class="badge badge-offline"><div class="badge-dot"></div>Auto Ingest: Checking</div>
         </div>
     </header>
@@ -888,6 +889,36 @@
                         Upload Raw File
                     </button>
                     <input type="file" id="file-uploader" accept=".cdf,.mzML,.raw,.ch,.xms,.sms,.d,.wiff,.csv,.tsv,.qgd,.gcd,.yep,.baf,.sri,.mzxml,.mzdata,.dx,.fid,.uv,.jdx,.CDF,.MZML,.RAW,.CH,.XMS,.SMS,.D,.WIFF,.CSV,.TSV,.QGD,.GCD,.YEP,.BAF,.SRI,.MZXML,.MZDATA,.DX,.FID,.UV,.JDX" style="display: none;" onchange="handleFileUpload(event)">
+                </div>
+            </div>
+
+            <!-- Phase 2 AI Sidecar Telemetry & Triage -->
+            <div class="glass-panel" id="sidecar-panel">
+                <div class="section-title" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.65rem;">
+                    <span>Phase 2 AI Sidecar</span>
+                    <span id="sidecar-mode-badge" style="font-size: 0.7rem; padding: 0.15rem 0.5rem; border-radius: 999px; background: rgba(6, 182, 212, 0.15); color: #22d3ee; border: 1px solid rgba(6, 182, 212, 0.35);">Offline</span>
+                </div>
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; margin-bottom: 0.75rem;">
+                    <div style="background: rgba(0, 0, 0, 0.3); border: 1px solid var(--border-subtle); border-radius: 8px; padding: 0.45rem 0.6rem;">
+                        <div style="font-size: 0.68rem; color: var(--text-muted); text-transform: uppercase;">Cache Entries</div>
+                        <div id="sidecar-cache-entries" style="font-size: 0.95rem; font-weight: 700; color: var(--text-normal);">0</div>
+                    </div>
+                    <div style="background: rgba(0, 0, 0, 0.3); border: 1px solid var(--border-subtle); border-radius: 8px; padding: 0.45rem 0.6rem;">
+                        <div style="font-size: 0.68rem; color: var(--text-muted); text-transform: uppercase;">Cache Hits</div>
+                        <div id="sidecar-cache-hits" style="font-size: 0.95rem; font-weight: 700; color: #34d399;">0</div>
+                    </div>
+                    <div style="background: rgba(0, 0, 0, 0.3); border: 1px solid var(--border-subtle); border-radius: 8px; padding: 0.45rem 0.6rem;">
+                        <div style="font-size: 0.68rem; color: var(--text-muted); text-transform: uppercase;">Bleed Filtered</div>
+                        <div id="sidecar-filtered" style="font-size: 0.95rem; font-weight: 700; color: #fbbf24;">0</div>
+                    </div>
+                    <div style="background: rgba(0, 0, 0, 0.3); border: 1px solid var(--border-subtle); border-radius: 8px; padding: 0.45rem 0.6rem;">
+                        <div style="font-size: 0.68rem; color: var(--text-muted); text-transform: uppercase;">Prompt Saved</div>
+                        <div id="sidecar-prompt-saved" style="font-size: 0.95rem; font-weight: 700; color: #22d3ee;">0%</div>
+                    </div>
+                </div>
+                <div style="display: grid; grid-template-columns: 1.5fr 1fr; gap: 0.5rem;">
+                    <button id="btn-sidecar-triage" class="btn-secondary" onclick="previewSidecarTriage()" style="font-size: 0.78rem; padding: 0.5rem 0.6rem;">Preview Triage</button>
+                    <button id="btn-sidecar-clear" class="btn-secondary" onclick="clearSidecarCache()" style="font-size: 0.78rem; padding: 0.5rem 0.6rem;">Clear Cache</button>
                 </div>
             </div>
 
@@ -1066,6 +1097,18 @@
         let activeSampleId = null;
         let previousWatcherFile = null;
         let previousWatcherStage = null;
+        let lastLitellmStatus = null;
+        let lastSidecarStatus = null;
+        let lastServerOnline = null;
+        let isHealthCheckInFlight = false;
+
+        function getAuthHeaders(extraHeaders = {}) {
+            const authStr = btoa('tester:chroma_secure_2026');
+            return {
+                'Authorization': 'Basic ' + authStr,
+                ...extraHeaders
+            };
+        }
 
         // Logging utility
         function log(message, type = 'info') {
@@ -1078,25 +1121,61 @@
 
         // Initialize Health Checks
         async function runHealthCheck() {
+            if (isHealthCheckInFlight) return;
+            isHealthCheckInFlight = true;
             try {
                 const response = await fetch(`${serverUrl}/health`);
+                if (!response.ok) {
+                    throw new Error(`Health check returned HTTP ${response.status}`);
+                }
                 const data = await response.json();
+
+                if (lastServerOnline === false) {
+                    log("Reconnected to pipeline server on " + serverUrl, "success");
+                }
+                lastServerOnline = true;
                 
                 // Update Server badge
                 const sBadge = document.getElementById('status-server');
                 sBadge.className = 'badge badge-online';
                 sBadge.innerHTML = `<div class="badge-dot"></div>Pipeline API: Online`;
 
-                // Update LiteLLM badge
+                // Update LiteLLM badge (log only on state change to avoid 4s console spam)
                 const lBadge = document.getElementById('status-litellm');
                 if (data.litellm_proxy === 'up') {
                     lBadge.className = 'badge badge-online';
                     lBadge.innerHTML = `<div class="badge-dot"></div>LiteLLM: Online`;
+                    if (lastLitellmStatus === 'down') {
+                        log("LiteLLM proxy (port 4000) is back online.", "success");
+                    }
+                    lastLitellmStatus = 'up';
                 } else {
                     lBadge.className = 'badge badge-degraded';
                     lBadge.innerHTML = `<div class="badge-dot"></div>LiteLLM: Down`;
-                    log("Warning: LiteLLM proxy (port 4000) is down. Fallback models will be used or T2/T3 enrichments may fail.", "error");
+                    if (lastLitellmStatus !== 'down') {
+                        log("Warning: LiteLLM proxy (port 4000) is down. Direct Gemini / local proxy fallback models will be used.", "error");
+                    }
+                    lastLitellmStatus = 'down';
                 }
+
+                // Update Sidecar badge & panel (log only on state change)
+                const scBadge = document.getElementById('status-sidecar');
+                if (data.sidecar_status === 'up') {
+                    scBadge.className = 'badge badge-online';
+                    scBadge.innerHTML = `<div class="badge-dot"></div>AI Sidecar: Online`;
+                    if (lastSidecarStatus === 'down') {
+                        log("Phase 2 AI Sidecar (port 8002) is back online.", "success");
+                    }
+                    lastSidecarStatus = 'up';
+                } else {
+                    scBadge.className = 'badge badge-degraded';
+                    scBadge.innerHTML = `<div class="badge-dot"></div>AI Sidecar: Offline`;
+                    if (lastSidecarStatus !== 'down') {
+                        log("Phase 2 AI Sidecar (port 8002) offline — direct Gemini / LiteLLM fallback will be used.", "info");
+                    }
+                    lastSidecarStatus = 'down';
+                }
+                updateSidecarPanel(data);
 
                 // Update Auto Ingest Watcher badge
                 const wBadge = document.getElementById('status-watcher');
@@ -1289,11 +1368,23 @@
                 lBadge.className = 'badge badge-offline';
                 lBadge.innerHTML = `<div class="badge-dot"></div>LiteLLM: Offline`;
 
+                const scBadge = document.getElementById('status-sidecar');
+                scBadge.className = 'badge badge-offline';
+                scBadge.innerHTML = `<div class="badge-dot"></div>AI Sidecar: Offline`;
+
                 const wBadge = document.getElementById('status-watcher');
                 wBadge.className = 'badge badge-offline';
                 wBadge.innerHTML = `<div class="badge-dot"></div>Auto Ingest: Offline`;
 
-                log("Failed to connect to pipeline server on " + serverUrl, "error");
+                if (lastServerOnline !== false) {
+                    log("Failed to connect to pipeline server on " + serverUrl, "error");
+                }
+                lastServerOnline = false;
+                lastLitellmStatus = null;
+                lastSidecarStatus = null;
+                updateSidecarPanel({ sidecar_status: 'down', sidecar_jev_mode: 'offline', sidecar_cache: {}, sidecar_last_telemetry: {} });
+            } finally {
+                isHealthCheckInFlight = false;
             }
         }
 
@@ -1517,8 +1608,14 @@
                 const res = await response.json();
                 
                 if (response.ok) {
-                    log(`T2 classification finished. Enriched ${res.peaks_enriched} peaks in local database.`, 'success');
+                    const st = res.sidecar_telemetry;
+                    if (st && st.total_peaks !== undefined) {
+                        log(`AI enrichment finished via ${res.model_used || 'sidecar'}. Cache hits: ${st.cached_hits || 0}, filtered: ${st.filtered_artifacts || 0}, prompt saved: ${st.prompt_reduction_pct || 0}%.`, 'success');
+                    } else {
+                        log(`T2 classification finished via ${res.model_used || 'fallback'}. Enriched ${res.peaks_enriched} peaks.`, 'success');
+                    }
                     await loadRun(activeSampleId);
+                    await runHealthCheck();
                 } else {
                     log(`Error running enrichment: ${res.detail?.error || res.detail}`, 'error');
                 }
@@ -1526,6 +1623,73 @@
                 log(`Failed enrichment: ${err.message}`, 'error');
             } finally {
                 showLoader(false);
+            }
+        }
+
+        function updateSidecarPanel(data) {
+            const modeBadge = document.getElementById('sidecar-mode-badge');
+            const cacheEntriesEl = document.getElementById('sidecar-cache-entries');
+            const cacheHitsEl = document.getElementById('sidecar-cache-hits');
+            const filteredEl = document.getElementById('sidecar-filtered');
+            const promptSavedEl = document.getElementById('sidecar-prompt-saved');
+            if (!modeBadge) return;
+
+            const isUp = data.sidecar_status === 'up';
+            const jevMode = data.sidecar_jev_mode || 'offline';
+            modeBadge.textContent = !isUp ? 'Offline' : (jevMode === 'jev_systemone' ? 'Jev Active' : 'Heuristic Triage');
+            modeBadge.style.color = isUp ? '#22d3ee' : '#f87171';
+
+            const cache = data.sidecar_cache || {};
+            const telem = data.sidecar_last_telemetry || {};
+            const entries = cache.entries ?? 0;
+            const hits = telem.cached_hits ?? cache.hits ?? 0;
+            const filtered = telem.filtered_artifacts ?? telem.filtered_artifact_count ?? 0;
+            const savedPct = telem.prompt_reduction_pct ?? 0;
+
+            cacheEntriesEl.textContent = String(entries);
+            cacheHitsEl.textContent = String(hits);
+            filteredEl.textContent = String(filtered);
+            promptSavedEl.textContent = `${savedPct}%`;
+        }
+
+        async function previewSidecarTriage() {
+            if (!activeSampleId || !currentRunData || !currentRunData.peaks) {
+                log('Load a processed run first to preview Phase 2 triage.', 'error');
+                return;
+            }
+            try {
+                log(`Running dry-run Phase 2 triage on ${activeSampleId}...`, 'info');
+                const resp = await fetch(`${serverUrl}/sidecar/triage`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        sample_id: activeSampleId,
+                        peaks: currentRunData.peaks
+                    })
+                });
+                const res = await resp.json();
+                if (!resp.ok) {
+                    throw new Error(res.detail || `HTTP ${resp.status}`);
+                }
+                document.getElementById('sidecar-cache-hits').textContent = String(res.cached_count ?? 0);
+                document.getElementById('sidecar-filtered').textContent = String(res.filtered_artifact_count ?? 0);
+                log(`Triage dry-run (${res.sample_id}): ${res.total_peaks} peaks -> ${res.cached_count} cached, ${res.filtered_artifact_count} bleed/noise filtered, ${res.needs_llm_count} need LLM.`, 'success');
+            } catch (err) {
+                log(`Sidecar triage failed: ${err.message}`, 'error');
+            }
+        }
+
+        async function clearSidecarCache() {
+            try {
+                const resp = await fetch(`${serverUrl}/sidecar/cache/clear`, { method: 'POST' });
+                const res = await resp.json();
+                if (!resp.ok) {
+                    throw new Error(res.detail || `HTTP ${resp.status}`);
+                }
+                log(`Cleared ${res.cleared ?? 0} cached spectra from Phase 2 SQLite cache.`, 'success');
+                await runHealthCheck();
+            } catch (err) {
+                log(`Clear cache failed: ${err.message}`, 'error');
             }
         }
 
