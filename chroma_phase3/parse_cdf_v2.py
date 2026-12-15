@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 import math
 import numpy as np
-from scipy.signal import find_peaks, savgol_filter
+from scipy.signal import find_peaks, savgol_filter, peak_widths
 
 @dataclass
 class Peak:
@@ -134,48 +134,54 @@ def _avg_spectrum(scans, idxs):
     ks=sorted(acc); return np.array(ks,float), np.array([acc[k]/len(idxs) for k in ks],float)
 
 def detect_peaks(rt_min, tic, scans, prominence_frac=0.02, min_scans=4):
-    rt_min=np.asarray(rt_min,float); tic=np.asarray(tic,float)
-    n=len(tic)
-    if n<5: return []
-    dt = float(np.median(np.diff(rt_min))) if n>1 and np.median(np.diff(rt_min))>0 else 0.006
-    # SavGol smoothing for detection only (raw preserved for area)
-    win = 7 if n>21 else (5 if n>11 else 3)
-    smooth = savgol_filter(tic, win, 2) if n>=win else tic.copy()
-    # rough width estimate via FWHM of tallest peak
-    prom = max(float(np.max(smooth)-np.min(smooth))*prominence_frac, 1e-9)
-    # first pass to estimate widths
-    pk0, props0 = find_peaks(smooth, prominence=prom)
-    widths=[]
-    for p in pk0:
-        half=0.5*smooth[p]; l=p; r=p
-        while l>0 and smooth[l]>half: l-=1
-        while r<n-1 and smooth[r]>half: r+=1
-        widths.append(max(3, r-l))
-    med_w = float(np.median(widths)) if widths else 5.0
-    dist = int(max(3, round(0.5*med_w)))
-    peaks_idx, props = find_peaks(smooth, prominence=prom, distance=dist, width=2)
+    rt_min = np.nan_to_num(np.asarray(rt_min, float), nan=0.0, posinf=0.0, neginf=0.0)
+    tic = np.nan_to_num(np.asarray(tic, float), nan=0.0, posinf=0.0, neginf=0.0)
+    n = len(tic)
+    if n < 5: return []
+    dt = float(np.median(np.diff(rt_min))) if n > 1 and np.median(np.diff(rt_min)) > 0 else 0.006
+    # SavGol smoothing for detection only (raw preserved for area); scan-rate adaptive window
+    if dt > 0 and n > 2000:
+        target = int(round(0.012 / dt))
+        win = max(7, min(21, target if target % 2 == 1 else target + 1))
+    else:
+        win = 7 if n > 21 else (5 if n > 11 else 3)
+    if win > n: win = n if n % 2 == 1 else n - 1
+    smooth = savgol_filter(tic, win, 2) if n >= win and win >= 3 else tic.copy()
     # robust S/N noise sigma via 2nd-difference MAD (zero when synthetic background is flat zero)
     d2 = np.diff(tic, n=2) if n >= 5 else np.array([0.0])
     mad_d2 = float(np.median(np.abs(d2 - np.median(d2))))
     noise_sigma = mad_d2 / (0.67449 * np.sqrt(6.0))
-    peaks=[]
+    wlen = max(11, min(n, int(round(1.0 / dt)) if dt > 0 else 200))
+    prom = max((float(smooth.max()) - float(smooth.min())) * prominence_frac, 3.0 * noise_sigma, 1e-9)
+    # first pass to estimate widths: prominence-relative widths (avoids high-bleed walk explosion)
+    pk0, props0 = find_peaks(smooth, prominence=prom, wlen=wlen)
+    if len(pk0):
+        w_vals = peak_widths(smooth, pk0, rel_height=0.5, wlen=wlen)[0]
+        med_w = float(np.median(w_vals))
+    else:
+        med_w = 5.0
+    dist = int(max(3, round(0.5 * med_w), round(0.025 / dt) if dt > 0 and n > 2000 else 3))
+    peaks_idx, props = find_peaks(smooth, prominence=prom, distance=dist, width=2, wlen=wlen)
+    prominences = props.get("prominences", np.zeros(len(peaks_idx))) if len(peaks_idx) else np.array([])
+    max_walk = max(200, min(600, int(round(0.4 / dt)) if dt > 0 else 200))
+    peaks = []
     for pi, p in enumerate(peaks_idx):
         # walk strictly downhill to local valley minimum on both flanks
-        l=p
+        l = p
         while l > 0 and smooth[l-1] <= smooth[l]:
             l -= 1
-            if p - l > 200: break
-        r=p
-        while r<n-1 and smooth[r+1] <= smooth[r]:
-            r+=1
-            if r-p>200: break
-        if r-l+1 < min_scans: continue
-        flank_base = 0.5 * (float(tic[l]) + float(tic[r]))
-        if noise_sigma > 0 and (float(tic[p]) - flank_base) < 3.0 * noise_sigma:
+            if p - l > max_walk: break
+        r = p
+        while r < n - 1 and smooth[r+1] <= smooth[r]:
+            r += 1
+            if r - p > max_walk: break
+        if r - l + 1 < min_scans: continue
+        flank_base = 0.5 * (float(smooth[l]) + float(smooth[r]))
+        if noise_sigma > 0 and max(float(tic[p]) - flank_base, float(prominences[pi])) < 3.0 * noise_sigma:
             continue
-        width_sc = float(r-l+1)
-        # averaged bg-subtracted apex: scans >=80% apex height (raw tic)
-        thr80 = 0.8*tic[p]
+        width_sc = float(r - l + 1)
+        # averaged bg-subtracted apex: scans >=80% of baseline-relative apex height (raw tic)
+        thr80 = flank_base + 0.8 * max(float(tic[p]) - flank_base, 0.0)
         apex_idxs=[j for j in range(l,r+1) if tic[j]>=thr80] or [p]
         flank_idxs=[j for j in range(max(0,l-2),l) ] + [j for j in range(r+1,min(n,r+3))]
         amz, ai = _avg_spectrum(scans, apex_idxs)

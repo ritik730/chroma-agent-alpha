@@ -31,15 +31,43 @@ except Exception:
 
 
 def _reload_scans(peaks_data):
-    """Reload raw scans read-only from meta.source_file (.cdf) in subprocess CLI mode."""
+    """Reload raw scans read-only from meta.source_file in subprocess CLI mode.
+
+    Supports .cdf (v2 reader) plus .mzml/.qgd/.gcd/.xms/.sms via Chroma
+    parse_cdf loaders, so non-NetCDF inputs keep real XIC matrices instead of
+    falling back to apex-only pseudo-matrices.
+    """
     src = (peaks_data.get("meta") or {}).get("source_file")
-    if not src or Path(src).suffix.lower() != ".cdf" or not Path(src).is_file():
+    if not src:
+        sample_id = peaks_data.get("sample_id", "")
+        base_dir = Path(os.environ.get("CHROMA_BASE_DIR", Path(__file__).resolve().parent.parent))
+        for cand in sorted((base_dir / "raw_data").glob(f"{sample_id}.*")):
+            if cand.suffix.lower() in (".cdf", ".mzml", ".qgd", ".gcd", ".xms", ".sms"):
+                src = str(cand)
+                break
+    if not src or not Path(src).is_file():
         return None
+    suf = Path(src).suffix.lower()
     try:
-        data = read_cdf(src)
+        if suf == ".cdf":
+            data = read_cdf(src)
+            return (data.get("scans") or None)
+        import parse_cdf as _pc
+        if suf == ".mzml":
+            _, _, _, scans = _pc.load_mzml(src)
+        elif suf in (".qgd", ".gcd"):
+            _, _, _, scans = _pc.load_qgd(src)
+        elif suf in (".xms", ".sms"):
+            _, _, _, scans = _pc.load_xms(src)
+        else:
+            return None
+        return list(scans) if scans else None
     except Exception:
         return None
-    return (data.get("scans") or None)
+
+
+MAX_REGION_PEAKS = 6
+MAX_REGION_SPAN = 0.6  # minutes
 
 
 def _global_index(local_idx, mask, rt_array, rt_min):
@@ -58,9 +86,33 @@ def _bounds(p):
     return float(s), float(e)
 
 
+def _split_region(idxs, peaks):
+    """Split an over-large chained region at its cleanest local valley.
+
+    Valley score between adjacent peaks a|b = gap a.end->b.start (larger =
+    cleaner); ties broken by larger apex separation. Recurses until every
+    piece satisfies MAX_REGION_PEAKS and MAX_REGION_SPAN (or is a singleton).
+    """
+    if len(idxs) <= 1:
+        return [idxs]
+    starts = [_bounds(peaks[i])[0] for i in idxs]
+    ends = [_bounds(peaks[i])[1] for i in idxs]
+    span = max(ends) - min(starts)
+    if len(idxs) <= MAX_REGION_PEAKS and span <= MAX_REGION_SPAN:
+        return [idxs]
+    best_k, best_key = None, None
+    for k in range(1, len(idxs)):
+        gap = starts[k] - ends[k - 1]
+        apex_sep = abs(peaks[idxs[k]].get("retention_time", starts[k]) - peaks[idxs[k - 1]].get("retention_time", ends[k - 1]))
+        key = (gap, apex_sep)
+        if best_key is None or key > best_key:
+            best_key, best_k = key, k
+    return _split_region(idxs[:best_k], peaks) + _split_region(idxs[best_k:], peaks)
+
+
 def _group_regions(peaks):
     order = sorted(range(len(peaks)), key=lambda i: _bounds(peaks[i])[0])
-    regions, cur, cur_end = [], [], -1e18
+    raw_regions, cur, cur_end = [], [], -1e18
     for i in order:
         start, end = _bounds(peaks[i])
         if cur and start < cur_end:
@@ -68,11 +120,14 @@ def _group_regions(peaks):
             cur_end = max(cur_end, end)
         else:
             if cur:
-                regions.append(cur)
+                raw_regions.append(cur)
             cur = [i]
             cur_end = end
     if cur:
-        regions.append(cur)
+        raw_regions.append(cur)
+    regions = []
+    for r in raw_regions:
+        regions.extend(_split_region(r, peaks))
     return regions
 
 
@@ -233,9 +288,14 @@ def deconvolve_peaks(peaks_data: dict) -> dict:
             if not _region_is_1d and scans is not None and len(rt_array) and len(scans) == len(rt_array):
                 mask = np.where((rt_array >= lo) & (rt_array <= hi))[0]
                 if len(mask) >= 6:
+                    if len(mask) > 120:
+                        mask = mask[:: (len(mask) // 120 + 1)]
                     X, mz_axis = scans_to_matrix([scans[i] for i in mask])
+                    if X.shape[1] > 150:
+                        top_cols = np.sort(np.argpartition(X.sum(axis=0), -150)[-150:])
+                        X, mz_axis = X[:, top_cols], mz_axis[top_cols]
                     comps = deconv_region(
-                        rt_array[mask], X, mz_axis, max_components=min(5, len(region_indices) + 2)
+                        rt_array[mask], X, mz_axis, max_components=min(len(region_indices) + 2, 6)
                     )
             if not comps:
                 apex_rts = [peaks[i].get("retention_time", 0.0) for i in region_indices]
@@ -257,7 +317,7 @@ def deconvolve_peaks(peaks_data: dict) -> dict:
                             if j is not None:
                                 X[r, j] = max(X[r, j], float(v))
                     comps = deconv_region(
-                        np.asarray(apex_rts, float), X, mz_axis, max_components=min(5, len(region_indices) + 2)
+                        np.asarray(apex_rts, float), X, mz_axis, max_components=min(len(region_indices) + 2, 6)
                     )
         except Exception as e:
             diagnostics.append({"region_id": region_idx, "error": str(e)})

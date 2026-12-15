@@ -196,36 +196,99 @@
         "seed": 7,
         "raw_apex": {
           "n": 8,
-          "top1_acc": 0.75,
-          "top1_acc_area": 0.7509386933006061,
-          "rank1_or_isomer_tie_acc": 0.75,
-          "rank1_or_isomer_tie_acc_area": 0.7509386933006061,
+          "top1_acc": 0.5,
+          "top1_acc_area": 0.5024731827907345,
+          "rank1_or_isomer_tie_acc": 0.625,
+          "rank1_or_isomer_tie_acc_area": 0.6404375752487519,
           "top3_acc": 0.75,
-          "top3_acc_area": 0.7509386933006061,
-          "false_id_rate": 0.14285714285714285,
-          "false_id_over_total": 0.125,
+          "top3_acc_area": 0.7700262917410909,
+          "false_id_rate": 0.3333333333333333,
+          "false_id_over_total": 0.25,
           "abstain_rate": 0.0,
-          "called": 7,
-          "wrong_called": 1
+          "called": 6,
+          "wrong_called": 2
         },
         "raw_apex_flank": {
           "n": 8,
-          "top1_acc": 0.625,
-          "top1_acc_area": 0.6368291825351701,
+          "top1_acc": 0.5,
+          "top1_acc_area": 0.5024731827907345,
           "rank1_or_isomer_tie_acc": 0.75,
-          "rank1_or_isomer_tie_acc_area": 0.7509386933006061,
-          "top3_acc": 0.75,
-          "top3_acc_area": 0.7509386933006061,
-          "false_id_rate": 0.2857142857142857,
+          "rank1_or_isomer_tie_acc_area": 0.7843951679808134,
+          "top3_acc": 0.875,
+          "top3_acc_area": 0.9139838844731525,
+          "false_id_rate": 0.3333333333333333,
           "false_id_over_total": 0.25,
           "abstain_rate": 0.0,
-          "called": 7,
+          "called": 6,
           "wrong_called": 2
         },
         "full_pipeline": {
           "n": 8,
-          "top1_acc": 0.875,
-          "top1_acc_area": 0.8858904892345639,
+          "top1_acc": 0.625,
+          "top1_acc_area": 0.588489298317582,
+          "rank1_or_isomer_tie_acc": 0.75,
+          "rank1_or_isomer_tie_acc_area": 0.7264536907755993,
+          "top3_acc": 1.0,
+          "top3_acc_area": 1.0,
+          "false_id_rate": 0.16666666666666666,
+          "false_id_over_total": 0.125,
+          "abstain_rate": 0.0,
+          "called": 6,
+          "wrong_called": 1,
+          "frag_ratio": 1.0,
+          "n_components": 8,
+          "area_recovery_error": 0.054333562971256646,
+          "component_cosine": 0.9208650649013348
+        },
+        "taxonomy_raw": {
+          "correct_top1_call": 4,
+          "wrong_called": 2,
+          "abstained": 0,
+          "ambiguous": 2,
+          "top1_is_truth_L3": 1
+        },
+        "taxonomy_full": {
+          "correct_top1_call": 5,
+          "wrong_called": 1,
+          "abstained": 0,
+          "ambiguous": 1,
+          "top1_is_truth_L3": 2
+        }
+      },
+      {
+        "seed": 42,
+        "raw_apex": {
+          "n": 8,
+          "top1_acc": 0.75,
+          "top1_acc_area": 0.7521282922443037,
+          "rank1_or_isomer_tie_acc": 0.75,
+          "rank1_or_isomer_tie_acc_area": 0.7521282922443037,
+          "top3_acc": 0.75,
+          "top3_acc_area": 0.7521282922443037,
+          "false_id_rate": 0.25,
+          "false_id_over_total": 0.25,
+          "abstain_rate": 0.0,
+          "called": 8,
+          "wrong_called": 2
+        },
+        "raw_apex_flank": {
+          "n": 8,
+          "top1_acc": 0.75,
+          "top1_acc_area": 0.7521282922443037,
+          "rank1_or_isomer_tie_acc": 0.75,
+          "rank1_or_isomer_tie_acc_area": 0.7521282922443037,
+          "top3_acc": 0.75,
+          "top3_acc_area": 0.7521282922443037,
+          "false_id_rate": 0.25,
+          "false_id_over_total": 0.25,
+          "abstain_rate": 0.0,
+          "called": 8,
+          "wrong_called": 2
+        },
+        "full_pipeline": {
+          "n": 8,
+          "top1_acc": 1.0,
+          "top1_acc_area": 1.0,
           "rank1_or_isomer_tie_acc": 1.0,
           "rank1_or_isomer_tie_acc_area": 1.0,
           "top3_acc": 1.0,
@@ -233,106 +296,43 @@
           "false_id_rate": 0.0,
           "false_id_over_total": 0.0,
           "abstain_rate": 0.0,
-          "called": 7,
+          "called": 8,
           "wrong_called": 0,
           "frag_ratio": 1.0,
           "n_components": 8,
-          "area_recovery_error": 0.09965228545845259,
-          "component_cosine": 0.9473988841937464
+          "area_recovery_error": 0.11524571222538073,
+          "component_cosine": 0.9746843661215471
         },
         "taxonomy_raw": {
           "correct_top1_call": 6,
-          "wrong_called": 1,
+          "wrong_called": 2,
           "abstained": 0,
           "ambiguous": 0,
           "top1_is_truth_L3": 0
         },
         "taxonomy_full": {
-          "correct_top1_call": 7,
+          "correct_top1_call": 8,
           "wrong_called": 0,
           "abstained": 0,
-          "ambiguous": 1,
-          "top1_is_truth_L3": 1
-        }
-      },
-      {
-        "seed": 42,
-        "raw_apex": {
-          "n": 8,
-          "top1_acc": 0.625,
-          "top1_acc_area": 0.6934313122768019,
-          "rank1_or_isomer_tie_acc": 0.75,
-          "rank1_or_isomer_tie_acc_area": 0.7843726703423424,
-          "top3_acc": 0.875,
-          "top3_acc_area": 0.8821798904691582,
-          "false_id_rate": 0.2857142857142857,
-          "false_id_over_total": 0.25,
-          "abstain_rate": 0.0,
-          "called": 7,
-          "wrong_called": 2
-        },
-        "raw_apex_flank": {
-          "n": 8,
-          "top1_acc": 0.625,
-          "top1_acc_area": 0.6934313122768019,
-          "rank1_or_isomer_tie_acc": 0.75,
-          "rank1_or_isomer_tie_acc_area": 0.7843726703423424,
-          "top3_acc": 0.875,
-          "top3_acc_area": 0.8821798904691582,
-          "false_id_rate": 0.2857142857142857,
-          "false_id_over_total": 0.25,
-          "abstain_rate": 0.0,
-          "called": 7,
-          "wrong_called": 2
-        },
-        "full_pipeline": {
-          "n": 8,
-          "top1_acc": 0.75,
-          "top1_acc_area": 0.7912385324036176,
-          "rank1_or_isomer_tie_acc": 1.0,
-          "rank1_or_isomer_tie_acc_area": 0.9999999999999999,
-          "top3_acc": 1.0,
-          "top3_acc_area": 0.9999999999999999,
-          "false_id_rate": 0.0,
-          "false_id_over_total": 0.0,
-          "abstain_rate": 0.0,
-          "called": 6,
-          "wrong_called": 0,
-          "frag_ratio": 1.0,
-          "n_components": 8,
-          "area_recovery_error": 0.05941720454735877,
-          "component_cosine": 0.9908257689712907
-        },
-        "taxonomy_raw": {
-          "correct_top1_call": 5,
-          "wrong_called": 2,
-          "abstained": 0,
-          "ambiguous": 1,
-          "top1_is_truth_L3": 1
-        },
-        "taxonomy_full": {
-          "correct_top1_call": 6,
-          "wrong_called": 0,
-          "abstained": 0,
-          "ambiguous": 2,
-          "top1_is_truth_L3": 2
+          "ambiguous": 0,
+          "top1_is_truth_L3": 0
         }
       },
       {
         "seed": 123,
         "raw_apex": {
           "n": 8,
-          "top1_acc": 0.25,
-          "top1_acc_area": 0.23104164235206565,
-          "rank1_or_isomer_tie_acc": 0.5,
-          "rank1_or_isomer_tie_acc_area": 0.5003935253881645,
+          "top1_acc": 0.5,
+          "top1_acc_area": 0.4383366482238694,
+          "rank1_or_isomer_tie_acc": 0.75,
+          "rank1_or_isomer_tie_acc_area": 0.7076885312599683,
           "top3_acc": 0.875,
           "top3_acc_area": 0.9005161861377348,
-          "false_id_rate": 0.0,
-          "false_id_over_total": 0.0,
+          "false_id_rate": 0.2,
+          "false_id_over_total": 0.125,
           "abstain_rate": 0.0,
-          "called": 2,
-          "wrong_called": 0
+          "called": 5,
+          "wrong_called": 1
         },
         "raw_apex_flank": {
           "n": 8,
@@ -342,16 +342,16 @@
           "rank1_or_isomer_tie_acc_area": 0.7076885312599683,
           "top3_acc": 0.875,
           "top3_acc_area": 0.9005161861377348,
-          "false_id_rate": 0.0,
-          "false_id_over_total": 0.0,
+          "false_id_rate": 0.2,
+          "false_id_over_total": 0.125,
           "abstain_rate": 0.0,
-          "called": 4,
-          "wrong_called": 0
+          "called": 5,
+          "wrong_called": 1
         },
         "full_pipeline": {
           "n": 8,
-          "top1_acc": 0.75,
-          "top1_acc_area": 0.7306481169639011,
+          "top1_acc": 0.625,
+          "top1_acc_area": 0.6311643031016358,
           "rank1_or_isomer_tie_acc": 1.0,
           "rank1_or_isomer_tie_acc_area": 1.0,
           "top3_acc": 1.0,
@@ -359,92 +359,92 @@
           "false_id_rate": 0.0,
           "false_id_over_total": 0.0,
           "abstain_rate": 0.0,
-          "called": 6,
+          "called": 5,
           "wrong_called": 0,
           "frag_ratio": 1.0,
           "n_components": 8,
-          "area_recovery_error": 0.042338247582585,
-          "component_cosine": 0.9921471466652205
+          "area_recovery_error": 0.046756043786995216,
+          "component_cosine": 0.9907806556406037
         },
         "taxonomy_raw": {
-          "correct_top1_call": 2,
+          "correct_top1_call": 4,
+          "wrong_called": 1,
+          "abstained": 0,
+          "ambiguous": 3,
+          "top1_is_truth_L3": 2
+        },
+        "taxonomy_full": {
+          "correct_top1_call": 5,
           "wrong_called": 0,
           "abstained": 0,
           "ambiguous": 3,
-          "top1_is_truth_L3": 4
-        },
-        "taxonomy_full": {
-          "correct_top1_call": 6,
-          "wrong_called": 0,
-          "abstained": 0,
-          "ambiguous": 2,
-          "top1_is_truth_L3": 2
+          "top1_is_truth_L3": 3
         }
       }
     ],
     "aggregated_raw": {
       "n": 8.0,
-      "top1_acc": 0.5416666666666666,
-      "top1_acc_area": 0.5584705493098245,
-      "rank1_or_isomer_tie_acc": 0.6666666666666666,
-      "rank1_or_isomer_tie_acc_area": 0.6785682963437044,
-      "top3_acc": 0.8333333333333334,
-      "top3_acc_area": 0.8445449233024998,
-      "false_id_rate": 0.14285714285714285,
-      "false_id_over_total": 0.125,
+      "top1_acc": 0.5833333333333334,
+      "top1_acc_area": 0.5643127077529692,
+      "rank1_or_isomer_tie_acc": 0.7083333333333334,
+      "rank1_or_isomer_tie_acc_area": 0.7000847995843413,
+      "top3_acc": 0.7916666666666666,
+      "top3_acc_area": 0.8075569233743765,
+      "false_id_rate": 0.26111111111111107,
+      "false_id_over_total": 0.20833333333333334,
       "abstain_rate": 0.0,
-      "called": 5.333333333333333,
-      "wrong_called": 1.0
+      "called": 6.333333333333333,
+      "wrong_called": 1.6666666666666667
     },
     "aggregated_full": {
       "n": 8.0,
-      "top1_acc": 0.7916666666666666,
-      "top1_acc_area": 0.8025923795340275,
-      "rank1_or_isomer_tie_acc": 1.0,
-      "rank1_or_isomer_tie_acc_area": 1.0,
+      "top1_acc": 0.75,
+      "top1_acc_area": 0.7398845338064058,
+      "rank1_or_isomer_tie_acc": 0.9166666666666666,
+      "rank1_or_isomer_tie_acc_area": 0.9088178969251998,
       "top3_acc": 1.0,
       "top3_acc_area": 1.0,
-      "false_id_rate": 0.0,
-      "false_id_over_total": 0.0,
+      "false_id_rate": 0.05555555555555555,
+      "false_id_over_total": 0.041666666666666664,
       "abstain_rate": 0.0,
       "called": 6.333333333333333,
-      "wrong_called": 0.0,
+      "wrong_called": 0.3333333333333333,
       "frag_ratio": 1.0,
       "n_components": 8.0,
-      "area_recovery_error": 0.06713591252946545,
-      "component_cosine": 0.9767905999434192
+      "area_recovery_error": 0.0721117729945442,
+      "component_cosine": 0.9621100288878285
     },
     "raw_apex": {
       "n": 8,
-      "top1_acc": 0.75,
-      "top1_acc_area": 0.7509386933006061,
-      "rank1_or_isomer_tie_acc": 0.75,
-      "rank1_or_isomer_tie_acc_area": 0.7509386933006061,
+      "top1_acc": 0.5,
+      "top1_acc_area": 0.5024731827907345,
+      "rank1_or_isomer_tie_acc": 0.625,
+      "rank1_or_isomer_tie_acc_area": 0.6404375752487519,
       "top3_acc": 0.75,
-      "top3_acc_area": 0.7509386933006061,
-      "false_id_rate": 0.14285714285714285,
-      "false_id_over_total": 0.125,
+      "top3_acc_area": 0.7700262917410909,
+      "false_id_rate": 0.3333333333333333,
+      "false_id_over_total": 0.25,
       "abstain_rate": 0.0,
-      "called": 7,
-      "wrong_called": 1
+      "called": 6,
+      "wrong_called": 2
     },
     "full_pipeline": {
       "n": 8,
-      "top1_acc": 0.875,
-      "top1_acc_area": 0.8858904892345639,
-      "rank1_or_isomer_tie_acc": 1.0,
-      "rank1_or_isomer_tie_acc_area": 1.0,
+      "top1_acc": 0.625,
+      "top1_acc_area": 0.588489298317582,
+      "rank1_or_isomer_tie_acc": 0.75,
+      "rank1_or_isomer_tie_acc_area": 0.7264536907755993,
       "top3_acc": 1.0,
       "top3_acc_area": 1.0,
-      "false_id_rate": 0.0,
-      "false_id_over_total": 0.0,
+      "false_id_rate": 0.16666666666666666,
+      "false_id_over_total": 0.125,
       "abstain_rate": 0.0,
-      "called": 7,
-      "wrong_called": 0,
+      "called": 6,
+      "wrong_called": 1,
       "frag_ratio": 1.0,
       "n_components": 8,
-      "area_recovery_error": 0.09965228545845259,
-      "component_cosine": 0.9473988841937464
+      "area_recovery_error": 0.054333562971256646,
+      "component_cosine": 0.9208650649013348
     }
   },
   "hp_raw_apex_a1": {
@@ -473,44 +473,26 @@
     "per_seed_full": [
       {
         "n": 8,
-        "top1_acc": 0.75,
-        "top1_acc_area": 0.7563017727422248,
+        "top1_acc": 0.875,
+        "top1_acc_area": 0.8704112835076608,
         "rank1_or_isomer_tie_acc": 0.875,
         "rank1_or_isomer_tie_acc_area": 0.8704112835076608,
         "top3_acc": 1.0,
         "top3_acc_area": 1.0,
-        "false_id_rate": 0.0,
-        "false_id_over_total": 0.0,
+        "false_id_rate": 0.125,
+        "false_id_over_total": 0.125,
         "abstain_rate": 0.0,
-        "called": 6,
-        "wrong_called": 0,
+        "called": 8,
+        "wrong_called": 1,
         "frag_ratio": 1.0,
         "n_components": 8,
-        "area_recovery_error": 0.09965228545845259,
-        "component_cosine": 0.9473988841937464
-      },
-      {
-        "n": 8,
-        "top1_acc": 0.75,
-        "top1_acc_area": 0.7912385324036176,
-        "rank1_or_isomer_tie_acc": 1.0,
-        "rank1_or_isomer_tie_acc_area": 0.9999999999999999,
-        "top3_acc": 1.0,
-        "top3_acc_area": 0.9999999999999999,
-        "false_id_rate": 0.0,
-        "false_id_over_total": 0.0,
-        "abstain_rate": 0.0,
-        "called": 6,
-        "wrong_called": 0,
-        "frag_ratio": 1.0,
-        "n_components": 8,
-        "area_recovery_error": 0.05941720454735877,
-        "component_cosine": 0.9908257689712907
+        "area_recovery_error": 0.054333562971256646,
+        "component_cosine": 0.9208650649013348
       },
       {
         "n": 8,
         "top1_acc": 0.875,
-        "top1_acc_area": 0.8561367733436632,
+        "top1_acc_area": 0.8972877639075136,
         "rank1_or_isomer_tie_acc": 1.0,
         "rank1_or_isomer_tie_acc_area": 1.0,
         "top3_acc": 1.0,
@@ -522,27 +504,45 @@
         "wrong_called": 0,
         "frag_ratio": 1.0,
         "n_components": 8,
-        "area_recovery_error": 0.042338247582585,
-        "component_cosine": 0.9921471466652205
+        "area_recovery_error": 0.11524571222538073,
+        "component_cosine": 0.9746843661215471
+      },
+      {
+        "n": 8,
+        "top1_acc": 0.625,
+        "top1_acc_area": 0.6311643031016358,
+        "rank1_or_isomer_tie_acc": 1.0,
+        "rank1_or_isomer_tie_acc_area": 1.0,
+        "top3_acc": 1.0,
+        "top3_acc_area": 1.0,
+        "false_id_rate": 0.0,
+        "false_id_over_total": 0.0,
+        "abstain_rate": 0.0,
+        "called": 5,
+        "wrong_called": 0,
+        "frag_ratio": 1.0,
+        "n_components": 8,
+        "area_recovery_error": 0.046756043786995216,
+        "component_cosine": 0.9907806556406037
       }
     ],
     "aggregated_full": {
       "n": 8.0,
       "top1_acc": 0.7916666666666666,
-      "top1_acc_area": 0.8012256928298352,
+      "top1_acc_area": 0.7996211168389368,
       "rank1_or_isomer_tie_acc": 0.9583333333333334,
       "rank1_or_isomer_tie_acc_area": 0.9568037611692203,
       "top3_acc": 1.0,
       "top3_acc_area": 1.0,
-      "false_id_rate": 0.0,
-      "false_id_over_total": 0.0,
+      "false_id_rate": 0.041666666666666664,
+      "false_id_over_total": 0.041666666666666664,
       "abstain_rate": 0.0,
-      "called": 6.333333333333333,
-      "wrong_called": 0.0,
+      "called": 6.666666666666667,
+      "wrong_called": 0.3333333333333333,
       "frag_ratio": 1.0,
       "n_components": 8.0,
-      "area_recovery_error": 0.06713591252946545,
-      "component_cosine": 0.9767905999434192
+      "area_recovery_error": 0.0721117729945442,
+      "component_cosine": 0.9621100288878285
     }
   },
   "synthetic_suite_ri": {
@@ -564,13 +564,13 @@
           "wrong_called": 0,
           "frag_ratio": 1.0,
           "n_components": 8,
-          "area_recovery_error": 0.014645139924916823,
-          "component_cosine": 0.9937050087841787
+          "area_recovery_error": 0.01348916169034579,
+          "component_cosine": 0.9962061292411006
         },
         "ri_calibrated_false": {
           "n": 8,
-          "top1_acc": 0.75,
-          "top1_acc_area": 0.7942111790948507,
+          "top1_acc": 0.875,
+          "top1_acc_area": 0.9152214786678368,
           "rank1_or_isomer_tie_acc": 1.0,
           "rank1_or_isomer_tie_acc_area": 1.0,
           "top3_acc": 1.0,
@@ -578,15 +578,15 @@
           "false_id_rate": 0.0,
           "false_id_over_total": 0.0,
           "abstain_rate": 0.0,
-          "called": 6,
+          "called": 7,
           "wrong_called": 0,
           "frag_ratio": 1.0,
           "n_components": 8,
-          "area_recovery_error": 0.014645139924916823,
-          "component_cosine": 0.9937050087841787
+          "area_recovery_error": 0.01348916169034579,
+          "component_cosine": 0.9962061292411006
         },
         "raw_apex_calibrated": {
-          "top1_acc": 0.5,
+          "top1_acc": 0.75,
           "top3_acc": 0.875
         },
         "truths": [
@@ -597,46 +597,46 @@
             "ri_query": 1311.7849922619882
           },
           {
-            "expected_name": "9-METHYL-9-TRIMETHYLSILYL-9-SILAFLUORENE",
-            "key14": "KYDKAYOCFULJKS",
-            "ri_consensus": 1618.62,
-            "ri_query": 1621.1440682784319
+            "expected_name": "2-PHENYLETHYL BENZOATE",
+            "key14": "OSORMYZMWHVFOZ",
+            "ri_consensus": 1720.44,
+            "ri_query": 1722.964068278432
           },
           {
-            "expected_name": "HEPTANAL ETHYL ISOPENTYL ACETAL",
-            "key14": "ZBRSUNZCGCABAB",
-            "ri_consensus": 1506.623,
-            "ri_query": 1506.1182299442344
+            "expected_name": "2-ACETYL-1-TRIDEUTEROMETHYLINDOLE",
+            "key14": "SVUKISNBRDNDMF",
+            "ri_consensus": 1441.083,
+            "ri_query": 1440.5782299442344
           },
           {
-            "expected_name": "2-BENZYLOXY-3-ETHOXYBENZALDEHYDE",
-            "key14": "QPOIBFQNRYMSCP",
-            "ri_consensus": 1781.116,
-            "ri_query": 1778.7064581083084
+            "expected_name": "Ornithine_4TMS",
+            "key14": "ornithine 4tms",
+            "ri_consensus": 1837.321,
+            "ri_query": 1834.9114581083084
           },
           {
-            "expected_name": "METHYL 3,4-EPOXY-4-TRIMETHYLSILYLMETHYLCYCLOHEXANECARBOXYLATE",
-            "key14": "ZRXHXHKQHYXCHY",
-            "ri_consensus": 1409.771,
-            "ri_query": 1413.6308692335297
+            "expected_name": "3-ISOPROPYL-6-METHYL-2,5-PIPERAZINEDIONE",
+            "key14": "ORLDMMKUTCCBSM",
+            "ri_consensus": 1647.418,
+            "ri_query": 1651.2778692335296
           },
           {
-            "expected_name": "PHENYLETHYL NONANOATE",
-            "key14": "AFBMLGHBGGLHOF",
-            "ri_consensus": 1940.848,
-            "ri_query": 1941.6233315204759
+            "expected_name": "3,4-DIHYDRO-6-HYDROXY-2-(2-(IMIDAZOL-1-YL)ETHYL)-2,5,7,8-TETRAMETHYL-2H-1-BENZOPYRAN",
+            "key14": "YRQDSILNLFORDF",
+            "ri_consensus": 2104.604,
+            "ri_query": 2105.3793315204757
           },
           {
-            "expected_name": "9-METHOXY-ANTHRACENE",
-            "key14": "DVRKZTKTNYRYLF",
-            "ri_consensus": 1543.44,
-            "ri_query": 1554.9425096956152
+            "expected_name": "CARYOPHYLLA-3(12),7(13)-DIEN-6-OL",
+            "key14": "CIIYOYPOMGIECX",
+            "ri_consensus": 1780.936,
+            "ri_query": 1792.438509695615
           },
           {
-            "expected_name": "3-PHENYLPROPYL SALICYLATE",
-            "key14": "GMHNYYKDPGWAJR",
-            "ri_consensus": 1994.553,
-            "ri_query": 1996.8072363456795
+            "expected_name": "2-BUTYRYLFURAN",
+            "key14": "GONWJZJNVDRECJ",
+            "ri_consensus": 1153.021,
+            "ri_query": 1155.2752363456793
           }
         ]
       },
@@ -645,11 +645,11 @@
         "ri_calibrated_true": {
           "n": 8,
           "top1_acc": 0.875,
-          "top1_acc_area": 0.8905815605769217,
+          "top1_acc_area": 0.9250760351369554,
           "rank1_or_isomer_tie_acc": 1.0,
-          "rank1_or_isomer_tie_acc_area": 1.0,
+          "rank1_or_isomer_tie_acc_area": 0.9999999999999999,
           "top3_acc": 1.0,
-          "top3_acc_area": 1.0,
+          "top3_acc_area": 0.9999999999999999,
           "false_id_rate": 0.0,
           "false_id_over_total": 0.0,
           "abstain_rate": 0.0,
@@ -657,17 +657,17 @@
           "wrong_called": 0,
           "frag_ratio": 1.0,
           "n_components": 8,
-          "area_recovery_error": 0.1045477178667952,
-          "component_cosine": 0.9610270923132215
+          "area_recovery_error": 0.019114995083615857,
+          "component_cosine": 0.9965426476329935
         },
         "ri_calibrated_false": {
           "n": 8,
           "top1_acc": 0.875,
-          "top1_acc_area": 0.8905815605769217,
+          "top1_acc_area": 0.9250760351369554,
           "rank1_or_isomer_tie_acc": 1.0,
-          "rank1_or_isomer_tie_acc_area": 1.0,
+          "rank1_or_isomer_tie_acc_area": 0.9999999999999999,
           "top3_acc": 1.0,
-          "top3_acc_area": 1.0,
+          "top3_acc_area": 0.9999999999999999,
           "false_id_rate": 0.0,
           "false_id_over_total": 0.0,
           "abstain_rate": 0.0,
@@ -675,61 +675,61 @@
           "wrong_called": 0,
           "frag_ratio": 1.0,
           "n_components": 8,
-          "area_recovery_error": 0.1045477178667952,
-          "component_cosine": 0.9610270923132215
+          "area_recovery_error": 0.019114995083615857,
+          "component_cosine": 0.9965426476329935
         },
         "raw_apex_calibrated": {
-          "top1_acc": 0.125,
-          "top3_acc": 1.0
+          "top1_acc": 0.5,
+          "top3_acc": 0.75
         },
         "truths": [
           {
-            "expected_name": "ISOBUTYL2-FURYLACRYLATE",
-            "key14": "UNJCKZCPEQJIIL",
-            "ri_consensus": 1330.509,
-            "ri_query": 1332.1259303348775
+            "expected_name": "1,3-DI(BROMOMETYL)-2,5-DIMETHOXYBENZENE",
+            "key14": "NMKXDEJEXSASNP",
+            "ri_consensus": 1378.978,
+            "ri_query": 1380.5949303348775
           },
           {
-            "expected_name": "2-ETHYNYL-1,1,1,2,3,3,3-HEPTAMETHYLTRISILANE",
-            "key14": "PWGUZZBESIYXHZ",
-            "ri_consensus": 1042.966,
-            "ri_query": 1050.7951026844057
+            "expected_name": "2,2-DIETHYL-1,3-PROPANEDIOL",
+            "key14": "XRVCFZPJAHWYTB",
+            "ri_consensus": 1348.998,
+            "ri_query": 1356.8271026844059
           },
           {
-            "expected_name": "2-(4-(4-METHOXYPHENYL)-6-PHENYL-2-PYRIMIDINYLAMINO)BENZOIC ACID",
-            "key14": "HJJTWZSYYYGSQH",
-            "ri_consensus": 2835.531,
-            "ri_query": 2833.865512849644
+            "expected_name": "3-METHYLGLUTARIC ACID DI-TMS",
+            "key14": "JOPZTTHKNFWHFT",
+            "ri_consensus": 1437.512,
+            "ri_query": 1435.8465128496441
           },
           {
-            "expected_name": "(1,2,1',2'-TETRAMETHYLDIBENZO(4,5-C,4',5'-E))-1,1,2,2-TETRAMETHYL-1,2-DISILACYCLOHEXA-3,5-DIENE",
-            "key14": "FUJMQEAHBZWDST",
-            "ri_consensus": 1873.781,
-            "ri_query": 1877.8658374709173
+            "expected_name": "BENZYL ACETATE",
+            "key14": "QUKGYYKBILRGFE",
+            "ri_consensus": 1184.854,
+            "ri_query": 1188.9388374709174
           },
           {
-            "expected_name": "5-PHENYL-2-PARA-TOLYLPERHYDROPYRROLO(3,4-C)PYRROLE-1,3-DIONE",
-            "key14": "KFDVATXTXXLVRY",
-            "ri_consensus": 2336.533,
-            "ri_query": 2339.26766867768
+            "expected_name": "1-BROMO-3,5-DI-TERT-BUTYLBENZENE",
+            "key14": "BUOWTUULDKULFI",
+            "ri_consensus": 1461.47,
+            "ri_query": 1464.2046686776803
           },
           {
-            "expected_name": "2,3,5,6-TETRAMETHYLACETANILIDE",
-            "key14": "KXMBEFKNGACUMW",
-            "ri_consensus": 1540.678,
-            "ri_query": 1554.1372106005545
+            "expected_name": "BUTYLHYDRAZONE ACETALDEHYDE",
+            "key14": "CGCWYQXCVFERRJ",
+            "ri_consensus": 1136.797,
+            "ri_query": 1150.2562106005544
           },
           {
-            "expected_name": "NORBORNEOL",
-            "key14": "ZQTYQMYDIHMKQB",
-            "ri_consensus": 1190.135,
-            "ri_query": 1188.9021458503107
+            "expected_name": "BUTYL N-TRIFLUOROACETYL 2-N-METHYLAMINOETHYL PHOSPHONATE",
+            "key14": "ZXYLUWVQGVTPHW",
+            "ri_consensus": 1743.106,
+            "ri_query": 1741.8731458503107
           },
           {
-            "expected_name": "META-NITROPHENYLPENTAMETHYLDISILANE",
-            "key14": "FCVHPSZRDHJMPG",
-            "ri_consensus": 1482.514,
-            "ri_query": 1481.9957674479817
+            "expected_name": "CYCLOHEPTENE",
+            "key14": "ZXIJMRYMVAMXQP",
+            "ri_consensus": 963.3457,
+            "ri_query": 962.8274674479818
           }
         ]
       },
@@ -737,122 +737,104 @@
         "seed": 123,
         "ri_calibrated_true": {
           "n": 8,
-          "top1_acc": 1.0,
-          "top1_acc_area": 1.0,
-          "rank1_or_isomer_tie_acc": 1.0,
-          "rank1_or_isomer_tie_acc_area": 1.0,
-          "top3_acc": 1.0,
-          "top3_acc_area": 1.0,
+          "top1_acc": 0.625,
+          "top1_acc_area": 0.6683830548521122,
+          "rank1_or_isomer_tie_acc": 0.75,
+          "rank1_or_isomer_tie_acc_area": 0.7976316254790712,
+          "top3_acc": 0.875,
+          "top3_acc_area": 0.9053690473627781,
           "false_id_rate": 0.0,
           "false_id_over_total": 0.0,
           "abstain_rate": 0.0,
-          "called": 8,
+          "called": 5,
           "wrong_called": 0,
           "frag_ratio": 1.0,
           "n_components": 8,
-          "area_recovery_error": 0.02141412792160561,
-          "component_cosine": 0.994636503573361
+          "area_recovery_error": 0.14764404647654164,
+          "component_cosine": 0.8519824983987818
         },
         "ri_calibrated_false": {
           "n": 8,
-          "top1_acc": 0.875,
-          "top1_acc_area": 0.8594601402759924,
-          "rank1_or_isomer_tie_acc": 1.0,
-          "rank1_or_isomer_tie_acc_area": 1.0,
-          "top3_acc": 1.0,
-          "top3_acc_area": 1.0,
-          "false_id_rate": 0.0,
-          "false_id_over_total": 0.0,
+          "top1_acc": 0.5,
+          "top1_acc_area": 0.521034212879335,
+          "rank1_or_isomer_tie_acc": 0.625,
+          "rank1_or_isomer_tie_acc_area": 0.6683830548521122,
+          "top3_acc": 0.75,
+          "top3_acc_area": 0.7976316254790712,
+          "false_id_rate": 0.3333333333333333,
+          "false_id_over_total": 0.25,
           "abstain_rate": 0.0,
-          "called": 7,
-          "wrong_called": 0,
+          "called": 6,
+          "wrong_called": 2,
           "frag_ratio": 1.0,
           "n_components": 8,
-          "area_recovery_error": 0.02141412792160561,
-          "component_cosine": 0.994636503573361
+          "area_recovery_error": 0.14764404647654164,
+          "component_cosine": 0.8519824983987818
         },
         "raw_apex_calibrated": {
-          "top1_acc": 0.625,
-          "top3_acc": 0.875
+          "top1_acc": 0.5,
+          "top3_acc": 0.75
         },
         "truths": [
           {
-            "expected_name": "2-PYRAZINECARBOXYLIC ACID",
-            "key14": "NIPZZXUFJPQHNH",
-            "ri_consensus": 1234.724,
-            "ri_query": 1228.3147105349872
+            "expected_name": "7-METHYLQUINOLINE",
+            "key14": "KDYVCOSVYOSHOL",
+            "ri_consensus": 1261.544,
+            "ri_query": 1255.1347105349873
           },
           {
-            "expected_name": "BUTANAL DIISOPROPYL ACETAL",
-            "key14": "QOJSNHMWGGZTDQ",
-            "ri_consensus": 1080.712,
-            "ri_query": 1088.493438610587
+            "expected_name": "2,5-BIS(TRIMETHYLSILYLMETHYL)-5-HYDROXY-8-ISOPROPYL-1,4,4A,5,6,7,8,8A-OCTAHYDRONAPHTHALENE",
+            "key14": "QETFXHFDVNOOAZ",
+            "ri_consensus": 2177.464,
+            "ri_query": 2185.245438610587
           },
           {
-            "expected_name": "2-(4-HYDROXY-3,4-DIMETHYLPENTOXY)TETRAHYDRO-2H-PYRAN",
-            "key14": "AHUOICUKGFHOHG",
-            "ri_consensus": 1563.567,
-            "ri_query": 1561.4283604487305
+            "expected_name": "phosphogluconic acid",
+            "key14": "BIRSGZKFKXLSJQ",
+            "ri_consensus": 2408.0550000000003,
+            "ri_query": 2405.9163604487308
           },
           {
-            "expected_name": "ALLYL ANTHRANILATE",
-            "key14": "UCANFCXAKYMFGA",
-            "ri_consensus": 1490.606,
-            "ri_query": 1485.4714955091517
+            "expected_name": "4-ETHYL-2-ISOPROPYL-5-METHYLOXAZOLE",
+            "key14": "SGEREWZCOUDFEM",
+            "ri_consensus": 1116.345,
+            "ri_query": 1111.2104955091518
           },
           {
-            "expected_name": "5-ETHYL-1-METHYL-5-PHENYL-BARBITURIC ACID",
-            "key14": "ALARQZQTBTVLJV",
-            "ri_consensus": 2099.29,
-            "ri_query": 2112.1086027869956
+            "expected_name": "9,9-BIS(TRIMETHYLSILYL)-9-SILAFLUORENE",
+            "key14": "VVLXLOFKPLEEQP",
+            "ri_consensus": 1739.52,
+            "ri_query": 1752.3386027869954
           },
           {
-            "expected_name": "4,5-EPOXYGERMACRONE",
-            "key14": "DWGVRYKQVZGSIB",
-            "ri_consensus": 1719.962,
-            "ri_query": 1717.864483988232
+            "expected_name": "D-(-)-Fructose",
+            "key14": "RFSUNEUAIZKAJO",
+            "ri_consensus": 1860.71,
+            "ri_query": 1858.612483988232
           },
           {
-            "expected_name": "2-METHYLMERCAPTBENZOTHIAZOLE",
-            "key14": "UTBVIMLZIRIFFR",
-            "ri_consensus": 1391.655,
-            "ri_query": 1383.1904853376689
+            "expected_name": "2',3'-DIMETHOXYACETOPHENONE",
+            "key14": "FODUVZQSLRHUMC",
+            "ri_consensus": 1269.513,
+            "ri_query": 1261.0484853376688
           },
           {
-            "expected_name": "2-ACETYLTHIOPHENE",
-            "key14": "WYJOVVXUZNRJQY",
-            "ri_consensus": 1171.31,
-            "ri_query": 1177.8609825353494
+            "expected_name": "1,6,5'-TRIMETHYL-3,4-BENZO-2-OXABICYCLO(4.1.0)HEPT-3-EN-5-ONE",
+            "key14": "NVDZXYOUPPJXIV",
+            "ri_consensus": 1510.458,
+            "ri_query": 1517.0089825353496
           }
         ]
       }
     ],
     "aggregated_calibrated": {
       "n": 8.0,
-      "top1_acc": 0.9583333333333334,
-      "top1_acc_area": 0.963527186858974,
-      "rank1_or_isomer_tie_acc": 1.0,
-      "rank1_or_isomer_tie_acc_area": 1.0,
-      "top3_acc": 1.0,
-      "top3_acc_area": 1.0,
-      "false_id_rate": 0.0,
-      "false_id_over_total": 0.0,
-      "abstain_rate": 0.0,
-      "called": 7.666666666666667,
-      "wrong_called": 0.0,
-      "frag_ratio": 1.0,
-      "n_components": 8.0,
-      "area_recovery_error": 0.04686899523777255,
-      "component_cosine": 0.9831228682235871
-    },
-    "aggregated_uncalibrated": {
-      "n": 8.0,
       "top1_acc": 0.8333333333333334,
-      "top1_acc_area": 0.8480842933159217,
-      "rank1_or_isomer_tie_acc": 1.0,
-      "rank1_or_isomer_tie_acc_area": 1.0,
-      "top3_acc": 1.0,
-      "top3_acc_area": 1.0,
+      "top1_acc_area": 0.8644863633296892,
+      "rank1_or_isomer_tie_acc": 0.9166666666666666,
+      "rank1_or_isomer_tie_acc_area": 0.9325438751596904,
+      "top3_acc": 0.9583333333333334,
+      "top3_acc_area": 0.968456349120926,
       "false_id_rate": 0.0,
       "false_id_over_total": 0.0,
       "abstain_rate": 0.0,
@@ -860,12 +842,30 @@
       "wrong_called": 0.0,
       "frag_ratio": 1.0,
       "n_components": 8.0,
-      "area_recovery_error": 0.04686899523777255,
-      "component_cosine": 0.9831228682235871
+      "area_recovery_error": 0.06008273441683443,
+      "component_cosine": 0.948243758424292
+    },
+    "aggregated_uncalibrated": {
+      "n": 8.0,
+      "top1_acc": 0.75,
+      "top1_acc_area": 0.7871105755613756,
+      "rank1_or_isomer_tie_acc": 0.875,
+      "rank1_or_isomer_tie_acc_area": 0.8894610182840373,
+      "top3_acc": 0.9166666666666666,
+      "top3_acc_area": 0.9325438751596904,
+      "false_id_rate": 0.1111111111111111,
+      "false_id_over_total": 0.08333333333333333,
+      "abstain_rate": 0.0,
+      "called": 6.666666666666667,
+      "wrong_called": 0.6666666666666666,
+      "frag_ratio": 1.0,
+      "n_components": 8.0,
+      "area_recovery_error": 0.06008273441683443,
+      "component_cosine": 0.948243758424292
     }
   },
   "ethanol_fid": {
-    "n_peaks": 1,
+    "n_peaks": 2,
     "all_msi4_fid": true
   },
   "bio_a0806_079": {
@@ -873,23 +873,19 @@
     "n_final_components": 24,
     "msi_counts": {
       "1": 0,
-      "2": 7,
-      "3": 17,
+      "2": 6,
+      "3": 18,
       "4": 0
     },
     "msi_area": {
       "1": 0.0,
-      "2": 800910.5736333383,
-      "3": 6162236.346283232,
+      "2": 718779.626833338,
+      "3": 6244367.293083232,
       "4": 0.0
     },
     "vague_emitted": 0,
-    "ambiguous": 15,
+    "ambiguous": 16,
     "top_duplicate_names": [
-      [
-        "44178 mz116 with formonetin contamination ions",
-        1
-      ],
       [
         "Glycine",
         1
@@ -905,26 +901,30 @@
       [
         "Gluconic acid",
         1
+      ],
+      [
+        "1,2,3,4,5,6-HEXA-O-TRIMETHELSILYL-MYO-INOSITOL",
+        1
       ]
     ]
   },
   "bio_131221ajcsa06_1": {
-    "n_peaks_detected": 95,
-    "n_final_components": 95,
+    "n_peaks_detected": 87,
+    "n_final_components": 87,
     "msi_counts": {
       "1": 0,
-      "2": 30,
-      "3": 65,
+      "2": 24,
+      "3": 63,
       "4": 0
     },
     "msi_area": {
       "1": 0.0,
-      "2": 8394514.340000046,
-      "3": 22051631.925416663,
+      "2": 8493685.75708336,
+      "3": 24111626.982499976,
       "4": 0.0
     },
     "vague_emitted": 0,
-    "ambiguous": 62,
+    "ambiguous": 60,
     "top_duplicate_names": [
       [
         "methylamine NIST",
@@ -943,7 +943,7 @@
         1
       ],
       [
-        "L-Valine",
+        "5,6-Dihydrouracil",
         1
       ]
     ]

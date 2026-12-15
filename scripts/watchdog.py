@@ -24,8 +24,8 @@ def ensure_services_running():
     """Ensure Claude proxy and LiteLLM proxy are running; start them if offline."""
     flags = subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0
 
-    # 1. Check Port 8080 (Claude Proxy)
-    if not is_port_open(8080):
+    # 1. Check Port 8080 (Claude Proxy) — opt-in only to protect Google accounts
+    if os.environ.get("ENABLE_CLAUDE_PROXY", "false").lower() == "true" and not is_port_open(8080):
         print("[WATCHDOG] Claude proxy on port 8080 is offline. Starting...")
         user_profile = os.environ.get("USERPROFILE", "")
         npm_acc = Path(user_profile) / "AppData" / "Roaming" / "npm" / "acc.cmd"

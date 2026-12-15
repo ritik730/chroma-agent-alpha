@@ -12,9 +12,16 @@ BLOCK_PATTERNS = [
         r"^(tms|trimethylsilyl|tert-butyldimethylsilyl|tbdms)\s+(derivative|ester|ether|compound|peak)$",
         r"\b(unknown\s+tms|tms\s+derivative\s*#?\d*)\b",
         r"\b(similar to|could also be|overload|\+\s*1\s*da)\b",
+        r"\bcontamination\b",
+        r"\b(some\s+tbs|maybe\s+epa|sim\s+to|acc\s+mass\s*=)\b",
+        r"^\d+$",
+        r"^\d{5,}\s+(?![\d,])",
         r"^\d{5,}\s+is\s+",
         r"^(unknown|unidentified|n/a|none|null|placeholder|artifact|noise|column bleed|siloxane)$",
         r"^(trimethylsilyl|tms|tbdms|methoxime|methyl)\s+(derivative|ester|ether|amine)s?$",
+        r"\bartifact(s)?\b",
+        r"\bvery\s+close\s+to\b",
+        r"\bdouble\s+bin\b",
         r"^bis\(trimethylsilyl\)\s+derivative$",
         r"^tris\(trimethylsilyl\)\s+derivative$",
     ]
@@ -284,6 +291,8 @@ def default_paths(base: Path) -> list[Path]:
 if __name__ == "__main__":
     base = Path(__file__).resolve().parents[1]
     paths = default_paths(base)
+    if not paths:
+        raise SystemExit(f"No .msp sources found under {base}; aborting without overwriting sqlite.")
     print("INGEST_SOURCES", [str(p) for p in paths], flush=True)
     out = base/"data"/"library_curated.sqlite"
     meta = ingest(paths, out, base/"data"/"library_meta.json")

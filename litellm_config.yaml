@@ -1,26 +1,26 @@
 model_list:
-  # ── T1: Scout — Gemma 4 26B A4B FREE ($0, strict JSON, 262K ctx) ─
+  # ── T1: Scout — Muse Ember 1.1 FREE ($0, 1M, healthy primary) ──────
   - model_name: "claude-t1"
-    litellm_params:
-      model: "openrouter/google/gemma-4-26b-a4b-it:free"
-      api_key: "os.environ/OPENROUTER_API_KEY"
-      supports_function_calling: true
-      max_tokens: 4096
-      temperature: 0.2
-      request_timeout: 30
-    model_info:
-      rpm: 20                # OpenRouter :free tier limit
-      tpm: 100000            # tokens per minute
-
-  # ── T1-FREE: Scout fallback — Meta Muse Ember 1.1 FREE ($0, 1M) ─
-  - model_name: "claude-t1-free"
     litellm_params:
       model: "openrouter/meta/muse-ember-1.1:free"
       api_key: "os.environ/OPENROUTER_API_KEY"
       supports_function_calling: true
       max_tokens: 4096
       temperature: 0.2
-      request_timeout: 30
+      request_timeout: 15
+    model_info:
+      rpm: 20                # OpenRouter :free tier limit (1000/day with credits)
+      tpm: 100000            # tokens per minute
+
+  # ── T1-FREE: Scout fallback — OpenRouter Auto Free Router ($0) ───
+  - model_name: "claude-t1-free"
+    litellm_params:
+      model: "openrouter/free"
+      api_key: "os.environ/OPENROUTER_API_KEY"
+      supports_function_calling: true
+      max_tokens: 4096
+      temperature: 0.2
+      request_timeout: 15
     model_info:
       rpm: 20
       tpm: 100000
@@ -51,15 +51,15 @@ model_list:
       rpm: 20                # free-tier is aggressively limited upstream
       tpm: 100000
 
-  # ── T2-FREE: Gemma 4 31B FREE ($0, dense 262K ctx, strict JSON) ─
+  # ── T2-FREE: OpenRouter Free Router ($0 fallback) ────────────────
   - model_name: "claude-t2-free"
     litellm_params:
-      model: "openrouter/google/gemma-4-31b-it:free"
+      model: "openrouter/free"
       api_key: "os.environ/OPENROUTER_API_KEY"
       supports_function_calling: true
       max_tokens: 8192
       temperature: 0.2
-      request_timeout: 60
+      request_timeout: 20
     model_info:
       rpm: 20
       tpm: 80000
@@ -179,22 +179,22 @@ model_list:
 
 litellm_settings:
   drop_params: true
-  num_retries: 3             # ← increased from 2 for better resilience
-  request_timeout: 120
+  num_retries: 1             # fail fast to fallback instead of 24s stall on 429
+  request_timeout: 30
   set_verbose: false
   callbacks: [custom_callbacks.proxy_handler_instance]
 
 router_settings:
   routing_strategy: "simple-shuffle"
-  num_retries: 3             # ← increased from 2
-  retry_after: 8             # ← increased from 5 — more backoff for rate limits
-  allowed_fails: 2           # ← increased from 1 — less aggressive cooldown
-  cooldown_time: 30          # ← NEW: cool down a deployment for 30s after failures
+  num_retries: 1
+  retry_after: 2
+  allowed_fails: 1
+  cooldown_time: 60
   fallbacks:
-    - {"claude-t1": ["claude-t1-free", "gemini-byok-flash-lite", "claude-proxy-flash-lite", "claude-t1-cheap", "claude-t2"]}
-    - {"claude-t1-free": ["gemini-byok-flash-lite", "claude-proxy-flash-lite", "claude-t1-cheap", "claude-t2"]}
-    - {"claude-t2": ["claude-t2-free", "gemini-byok-flash", "claude-proxy-flash", "claude-t2-cheap"]}
-    - {"claude-t2-free": ["gemini-byok-flash-lite", "claude-proxy-flash-lite", "claude-t2-cheap"]}
-    - {"claude-t3": ["claude-t3-cot", "claude-t2", "gemini-byok-pro", "claude-proxy-pro"]}
-    - {"claude-t3-cot": ["claude-t2-cheap", "gemini-byok-pro", "claude-proxy-pro"]}
+    - {"claude-t1": ["claude-t1-free", "claude-t2", "claude-t1-cheap", "gemini-byok-flash-lite"]}
+    - {"claude-t1-free": ["claude-t2", "claude-t1-cheap", "gemini-byok-flash-lite"]}
+    - {"claude-t2": ["claude-t1", "claude-t2-free", "claude-t2-cheap", "gemini-byok-flash"]}
+    - {"claude-t2-free": ["claude-t2-cheap", "gemini-byok-flash-lite"]}
+    - {"claude-t3": ["claude-t3-cot", "claude-t2", "gemini-byok-pro"]}
+    - {"claude-t3-cot": ["claude-t2-cheap", "gemini-byok-pro"]}
 

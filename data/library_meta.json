@@ -11,11 +11,12 @@
     },
     "total_parsed": 71924,
     "dropped_ei": 0,
-    "dropped_blocked": 50,
+    "dropped_blocked": 268,
     "dropped_sparse": 10,
-    "deduped": 59133,
-    "ri_outliers": 29130,
-    "kept": 12731
+    "deduped": 58925,
+    "ri_outliers": 28983,
+    "kept": 12721,
+    "unique_key14": 10053
   },
   "sources": [
     "C:\\Users\\yaduv\\Desktop\\Claude COde\\chroma-phase3\\libraries\\GCMS DB-Public-KovatsRI-VS3.msp",
@@ -25,6 +26,6 @@
     "C:\\Users\\yaduv\\Desktop\\Claude COde\\chroma-phase3\\data\\libraries\\GCMS_DB_MoNA-Volatile-KovatsRI.msp",
     "C:\\Users\\yaduv\\Desktop\\Claude COde\\chroma-phase3\\data\\libraries\\FukusakiLab_GCMSLibraryHe20240606.msp"
   ],
-  "sqlite": "C:\\Users\\yaduv\\Desktop\\Claude COde\\chroma-phase3\\data\\library_curated.sqlite",
-  "npz": "C:\\Users\\yaduv\\Desktop\\Claude COde\\chroma-phase3\\data\\library_curated.npz"
+  "sqlite": "C:\\chroma-agent-alpha\\data\\library_curated.sqlite",
+  "npz": "C:\\chroma-agent-alpha\\data\\library_curated.npz"
 }

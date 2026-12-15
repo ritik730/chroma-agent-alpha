@@ -1,211 +1,141 @@
 # CHROMA-AGENT-ALPHA
 
-> **An Autonomous, Vendor-Independent ETL Pipeline and Tiered AI Framework for Gas Chromatography (GC-MS) Telemetry and FAIR Preservation.**
+> An autonomous, vendor-independent GC-MS / 1D-FID processing pipeline with deterministic VarPro-EMG deconvolution, Stein-Scott spectral matching, Kovats retention index gating, and FAIR Zarr + LaminDB preservation.
 
 [![FAIR Compliance](https://img.shields.io/badge/FAIR-compliant-success?style=flat-square)](https://www.force11.org/fairprinciples)
 [![Python](https://img.shields.io/badge/Python-3.13-blue?style=flat-square)](https://www.python.org/)
+[![Tests](https://img.shields.io/badge/pytest-109%20passed-brightgreen?style=flat-square)](tests/)
 [![License](https://img.shields.io/badge/License-MIT-green?style=flat-square)](LICENSE)
 
-CHROMA-AGENT-ALPHA is an open-source, vendor-agnostic data processing pipeline and agentic orchestrator for Gas Chromatography-Mass Spectrometry (GC-MS) telemetry. Engineered to run efficiently on low-compute local hardware (under a strict ₹500/month budget ceiling), it bridges the gap between raw instrument data and compliant downstream ingestion. It automates baseline correction, scipy peak integration, Graph Neural Network (GCN) deconvolution of co-eluting peaks, and FAIR-compliant data preservation (Zarr v3 + LaminDB SQLite).
+CHROMA-AGENT-ALPHA is an open-source, vendor-agnostic data processing pipeline and local telemetry stack built for low-compute CPU hardware. It automates multi-format ingestion, Asymmetric Least Squares (ALS) baseline subtraction, chromatographic System Suitability Testing (SST), `SVD+BIC` rank selection with `NNLS / MCR-ALS + VarPro-EMG` deconvolution (`chroma_phase3`), Stein-Scott (`a=2.0, b=0.5`, siloxane `0.20`) cosine library matching with Van den Dool-Kratz Kovats RI gating (`MSI 1-4` abstention), optional Stage 4 sidecar triage (`:8002` / `:8003`), Excel export, and FAIR lineage storage (`Zarr v3` + `LaminDB`).
 
----
+## 1. Pipeline Architecture (Phase 3 V3)
 
-## 1. System Architecture
-
+```text
+[Raw Instrument Files: .cdf, .mzML, .qgd, .ch, .dx, .xms, .sms, .csv/.tsv]
+                                   │
+                                   ▼
+   Stage 1: Multi-Format Ingestion & ALS Baseline + Peak Picking (scripts/parse_cdf.py, chroma_phase3/parse_cdf_v2.py)
+            - NetCDF (.cdf): Adaptive SavGol (7-21) + prominence-relative peak_widths FWHM + NaN guard
+            - Orbitrap/TOF (.mzML): SavGol detection + 2nd-diff MAD S/N >= 3 + >1e6 dynamic TIC caps
+            - Shimadzu (.qgd): Multi-encoding decoder (types 0-3 at mz/20.0 & mz/100.0)
+            - 1D FID (.ch, .cdf): Extracted without synthetic MS ions
+                                   │
+                                   ▼
+   Stage 2: Deterministic Peak Deconvolution & SST (scripts/gnn_deconv.py, chroma_phase3/deconv_v2.py)
+            - Bounded region splitting (MAX_REGION_PEAKS=6, MAX_REGION_SPAN=0.6 min)
+            - 2D MS: SVD + BIC rank -> NNLS / MCR-ALS + overflow-safe VarPro-EMG fitting
+            - 1D FID: emg_1d_fit or skipped_1d_no_ms (component_purity=None)
+                                   │
+                                   ▼
+   Stage 3: Deterministic Spectral Matching & RI Gating (scripts/spectral_match.py, chroma_phase3/spectral_match_v2.py)
+            - Curated SQLite EI library (12,721 records / 10,053 unique key14) + blocklist hygiene
+            - Stein-Scott cosine (cos_fwd, cos_rev, ambiguous flag), MSI Levels 1-4 (thr_id=0.70)
+            - KovatsCalibrator Van den Dool-Kratz interpolation (|delta_RI| > 50 hard reject)
+            - Opt-in --blank <blank.json> matrix/carry-over artifact exclusion (MSI-4)
+            - 1D FID peaks stay strictly MSI-4 Unidentified (zero LLM hallucinations)
+                                   │
+                                   ▼
+   Stage 4: Optional AI Triage, Excel Reports & FAIR Storage (scripts/pipeline_server.py, scripts/data_store.py)
+            - LiteLLM (:4000) + Phase 2 Sidecar (:8002, TypeSafe Jev /v1/systemone + SQLite cache) + Phase 3 Critic (:8003)
+            - Multi-sample Sakoe-Chiba DTW RT alignment (POST /run/align)
+            - Zarr v3 arrays + LaminDB lineage + formatted Excel (.xlsx) exports
 ```
-                                  [CHROMA-AGENT-ALPHA PIPELINE]
-                                                │
-[Proprietary Files] ──► Stage 0: ProteoWizard ──┼──► Stage 1: Telemetry Ingestion (.cdf, .mzML, .xms, .ch)
-                                                │
-                                                ▼
-                                    Stage 2: ALS Baseline Correction
-                                                │
-                                                ▼
-                                    Stage 3: Peak Detection & System Suitability (SST)
-                                                │
-                                                ▼
-                                    Stage 4: Numerical Integration (trapz)
-                                                │
-                                                ▼
-                                    Stage 5: GNN-EMG Hybrid Deconvolution (Adaptive)
-                                                │
-                                                ▼
-                                    Stage 6: matchms Cosine Spectral Match
-                                                │
-                                                ▼
-                                    Stage 7: T2 LLM Chemical Naming
-                                                │
-                                                ▼
-                                    Stage 8: Formatted Excel Output
-                                                │
-                                                ▼
-                                    Stage 9: FAIR Storage (Zarr & LaminDB)
-```
 
-### Multi-Sample RT Alignment
-In addition to the single-run ETL pipeline, CHROMA features a **Multi-Sample Retention Time Alignment** engine. Accessible via the REST endpoint `POST /run/align` and integrated into the web dashboard, it downsamples raw profiles to a 1000-point timeline and executes a **Sakoe-Chiba constrained Dynamic Time Warping (DTW)** algorithm in under 110ms. This corrects linear and non-linear chromatography column drift, allowing side-by-side peak matching and overlay visualization in Chart.js.
+### Canonical vs Legacy Guardrails
+- Active Phase 3 production runs strictly on deterministic numerical math (`NNLS/MCR-ALS + VarPro-EMG` and Stein-Scott matching in `chroma_phase3/`). Legacy `torch_geometric` / `PeakDeconvGCN` / `matchms` paths are removed from production and rejected by `scripts/loop1_ghost_runtime.py` and `scripts/test_software_track.py`.
+- Proprietary `.D`/`.raw` folders convert via external `msconvert` where present and fail loudly (`400`/`500`/`504`) if missing or corrupted (no silent dummy `.mzML` XML fallback).
+- Stage 3 spectral matching never relies on LLM-generated cosines; Stage 4 optional enrichment (`:8002` / `:4000`) skips 1D FID peaks completely (`_is_fid_no_spectrum`).
 
-### Dual-Agent Development & Double-Loop Runtime Validation
-*   **Development-Time (Dual-Agent Design):** We utilize a dual-agent configuration during development, where a **Macro Brain** (Antigravity/Gemini Pro) structures the pipeline layout and a **Micro Engine** (Claude Code) writes, compiles, and tests the code in ephemeral sandbox containers. This ensures syntax and architectural integrity before code release.
-*   **Runtime (Double-Loop Validation with Zero-Agent Portability):** When deployed in external labs, the pipeline runs as a standalone Python application on local CPUs with zero AI dependencies, enforcing a dual-layer check:
-    *   **Loop 1 (Environment Validation):** Syntax validation and dependency matches are managed natively by Python, preventing package-level or library compilation failures.
-    *   **Loop 2 (Mathematical & Physical Validation):** Hardcoded validation checks inside `pipeline_server.py` and `deconv.py` automatically verify physical constraints (e.g., verifying that peak areas are strictly positive and GCN deconvolution probability vectors satisfy the softmax boundary: $\sum \theta = 1.0$).
-    *   **Exception Flagging:** Any boundary violations trigger exceptions that are caught and automatically flagged in the output report, ensuring scientific reproducibility without requiring external AI agent dependencies.
+### LLM Cost Governance & Routing (`:4000`, `:8002`, `:8003`)
+- LiteLLM proxy (`http://127.0.0.1:4000`, [litellm_config.yaml](litellm_config.yaml)) routes optional Stage 4 unresolved peak queries free-first (`openrouter/meta/muse-ember-1.1:free`, `openrouter/nvidia/nemotron-3.5-super-vl:free`, `openrouter/nvidia/nemotron-3-ultra-550b-a55b:free`, `openrouter/free`), failing over quickly (`num_retries: 1`, `retry_after: 2`) to ultra-cheap OpenRouter backups (`upstage/solar-mini-4-5`, `deepseek/deepseek-v4.1-flash-1017`, `qwen/qwen4-35b-a3b`) and `.env` BYOK Google Gemini keys.
+- Removed local OAuth proxy (`:8080`) fallbacks (`watchdog.py` keeps `:8080` disabled behind `ENABLE_CLAUDE_PROXY=true`).
+- Phase 2 Sidecar (`:8002`) runs `TypeSafe Jev` `/v1/systemone` bleed/analyte triage (`JEV_ENABLED=true`, ~$0.000021/peak) with prompt compression (`38.9%-44.4%` reduction) and local SQLite caching.
 
-### Cost-Governance: Limiting the LLM Bill to ₹500/Month
-To ensure feasibility for academic labs and individual researchers, CHROMA-AGENT-ALPHA implements a strict cost-gating routing layer managed by LiteLLM (Port 4000) to keep total monthly LLM operating costs under **₹500 (approx. $6 USD)**:
+## 2. Pipeline Stages & Components
 
-*   **Cost-Control & Upgradability Rationale:** Enterprise AI inference costs can rapidly drain operational budgets if left unchecked. To mitigate this, CHROMA-AGENT-ALPHA leverages a local proxy and highly cost-effective cloud models as its primary processing brain. The architecture is fully modular: once direct Claude subscriptions or larger budgets become available, the local fallback proxy and T1/T2/T3 models can be swapped out for native, more powerful Claude models (or other high-tier LLMs) directly in the `litellm_config.yaml` without changing any pipeline code. This manages running costs effectively while keeping performance high.
-
-1. **Local Semantic Caching (LaminDB & SQLite):** Peak spectra and telemetry metadata are dynamically hashed. Repeated chromatograms or identical samples query the local cache directly, resulting in **₹0 cost** for redundant runs.
-2. **Confidence-Gated Router Logic (Gemini 2.5 Flash-Lite):** Over 90% of naming, metadata formatting, and validation tasks are initially routed to `google/gemini-2.5-flash-lite` (costing only ~₹0.010 per call). Only when the structural confidence score falls below a threshold ($C < 0.85$) does the router fallback to more expensive tiers.
-3. **Budget Router Tiering & Multi-Stage Redundancy:**
-To maximize cost efficiency and eliminate a single point of failure (SPOF), CHROMA-AGENT-ALPHA implements a **4-stage fallback and load-balanced routing system** inside LiteLLM:
-
-| Tier | Stage 1 (Primary Model) | Stage 2 (First Fallback) | Stage 3 (BYOK Load-Balanced) | Stage 4 (Local Proxy Port 8080) |
-|---|---|---|---|---|
-| **T1 Scout** | `google/gemini-2.5-flash-lite` | `qwen-2.5-7b-instruct:free` | `gemini-2.5-flash-lite` | `gemini-2.5-flash-lite` (Proxy) |
-| **T2 Analyst** | `google/gemma-4-31b-it:free` | `qwen-2.5-coder-32b-instruct:free` | `gemini-2.5-flash` | `gemini-2.5-flash` (Proxy) |
-| **T3 Architect**| `deepseek/deepseek-v4-flash` | `qwen-2.5-coder-32b-instruct:free` | `gemini-2.5-pro` | `claude-opus-4-6-thinking` (Proxy) |
-| **T3-CoT** | `deepseek-r1-distill-qwen-32b` | — | `gemini-2.5-pro` | `claude-opus-4-6-thinking` (Proxy) |
-
-*Note: Stage 3 BYOK routes queries directly through two free Google AI Studio keys in a round-robin format, doubling request-per-minute (RPM) limits at zero cost. Stage 4 local proxy acts as the ultimate offline safety net to prevent pipeline crashes during total cloud outages.*
-
-
----
-
-## 2. Pipeline Stages & Status
-
-| Stage | Name | Status | Description |
-|---|---|---|---|
-| **Stage 0** | Universal Format Conversion | ✅ DONE | Intercepts proprietary Agilent (`.D`), Thermo (`.RAW`), and Waters (`.RAW`) folders in the watch directory and runs ProteoWizard's `msconvert.exe` to transcode them to `.mzML` format. |
-| **Stage 1** | Telemetry Ingestion & Parsing | ✅ DONE | Custom parser extracting coordinate matrices from NetCDF4 (`.cdf`), `.mzML`, Varian `.xms` binaries, and Agilent ChemStation `.ch` files (supporting both classic delta-compressed integer streams and version 817 flat double precision formats). |
-| **Stage 2** | Baseline Correction | ✅ DONE | Implements Asymmetric Least Squares (ALS) baseline subtraction prior to peak detection to isolate background drift. |
-| **Stage 3** | Peak Detection & SST | ✅ DONE | Identifies elution boundaries and calculates **System Suitability Testing (SST)** metrics (USP Tailing, Theoretical Plates, adjacent Peak Resolution, and S/N). |
-| **Stage 4** | Numerical Integration | ✅ DONE | Integrates peak areas using the Trapezoidal Rule, validated against `numpy.trapezoid` for mathematical accuracy. |
-| **Stage 5** | GNN-EMG Hybrid Deconvolution | ✅ DONE | Builds a PyTorch Geometric 1D graph of overlapping peak boundaries with **Adaptive GNN Proximity Thresholding** to adjust edges dynamically, runs GCN node classification, and fits Exponentially Modified Gaussian (EMG) curves. |
-| **Stage 6** | Cosine Spectral Matching | ✅ DONE | Executes `matchms` Cosine Greedy matching against reference libraries. |
-| **Stage 7** | AI-Driven Enrichment | ✅ DONE | Generates IUPAC names, classifications, and assigns model confidence scores for unmatched peaks. |
-| **Stage 8** | Structured Report Generation | ✅ DONE | Compiles clean, user-facing, color-coded Excel reports (`.xlsx`) directly to `processed_results/` and generates multi-run comparison spreadsheets. |
-| **Stage 9** | FAIR Compliance Storage | ✅ DONE | Serializes matrices into compressed N-dimensional Zarr v3 arrays and registers lineage metadata in a local SQLite-backed LaminDB instance. |
-
----
+| Stage | Module(s) | Capabilities |
+|---|---|---|
+| **Stage 1** | `scripts/parse_cdf.py`, `chroma_phase3/parse_cdf_v2.py` | Multi-format ingestion (`.cdf`, `.mzML`, `.qgd`, `.ch`, `.dx`, `.xms`, `.sms`, `.csv`, `.tsv`), ALS baseline (`spsolve`), prominence-relative FWHM (`peak_widths`), MAD S/N `>= 3`, `np.trapezoid` check |
+| **Stage 2** | `scripts/gnn_deconv.py`, `chroma_phase3/deconv_v2.py` | Scan-reloaded matrix extraction, chain splitting (`MAX_REGION_PEAKS=6`, `MAX_REGION_SPAN=0.6` min), `SVD+BIC` rank, `NNLS/MCR-ALS` + `VarPro-EMG`, SST (`T`, `N`, `R_s`, `S/N`) |
+| **Stage 3** | `scripts/spectral_match.py`, `chroma_phase3/spectral_match_v2.py`, `ri_calibration.py`, `library_ingest.py` | Curated `12,721`-record SQLite/NPZ EI library (`10,053` `key14`), Stein-Scott weighted cosines, Kovats RI calibration, `MSI 1-4` abstention, opt-in `--blank` subtraction |
+| **Stage 4** | `scripts/pipeline_server.py`, `scripts/alignment.py`, `scripts/data_store.py` | FastAPI `:8001` UI/API, startup-safe folder watcher (`baseline_stats`), Sakoe-Chiba DTW alignment, Sidecar `:8002` / `:8003`, Excel + `Zarr v3` + `LaminDB` |
 
 ## 3. Installation & Setup
 
 ### Prerequisites
-*   Windows 10/11
-*   **Python 3.10 - 3.12** (Highly Recommended)
-*   Node.js (for CLI router utilities)
-*   [ProteoWizard](https://proteowizard.org/) (for Stage 0 conversion support)
-
-> [!WARNING]
-> **Python 3.13+ Compatibility Warning:** Do not use Python 3.13+. Several critical scientific packages (specifically `numba`, which is a core dependency of `matchms`) do not yet support Python 3.13 and will fail to compile. Please install Python 3.12 or below (e.g. 3.12.9) on your system.
+- Windows 10/11
+- **Python 3.13+** (verified on **Python 3.13** with `venv\Scripts\python.exe`; pure SciPy/NumPy/netCDF4/Pyteomics Phase 3 engine has zero `numba`/`torch_geometric` build blockers)
+- Node.js (optional, for n8n workflow `:5678`)
+- [ProteoWizard](https://proteowizard.org/) (optional, for proprietary `.D`/`.raw` `msconvert` conversion)
 
 ### Installation
-1.  **Clone the repository:**
-    ```cmd
-    git clone https://github.com/ritik730/chroma-agent-alpha.git
-    cd chroma-agent-alpha
-    ```
-2.  **Initialize Virtual Environment:**
-    ```cmd
-    python -m venv venv
-    .\venv\Scripts\activate
-    pip install -r requirements.txt
-    ```
-3.  **Configure Environment Variables:**
-    Create a `.env` file in the root directory:
-    ```env
-    OPENROUTER_API_KEY=your_openrouter_api_key
-    CHROMA_BASE_DIR=C:\chroma-agent-alpha
-    ```
+1. Clone the repository:
+   ```cmd
+   git clone https://github.com/ritik730/chroma-agent-alpha.git
+   cd chroma-agent-alpha
+   ```
+2. Create and activate the virtual environment:
+   ```cmd
+   python -m venv venv
+   .\venv\Scripts\activate
+   pip install -r requirements.txt
+   ```
+3. Configure `.env` in the repository root (optional keys for Stage 4 LLM/sidecar enrichment only):
+   ```env
+   OPENROUTER_API_KEY=your_openrouter_api_key
+   CHROMA_BASE_DIR=C:\chroma-agent-alpha
+   ```
 
-### Quick Demo (Zero-Dependency Run)
-To verify that baseline correction, peak detection, system suitability metrics, and GNN deconvolution work on your machine out-of-the-box (without complex deep learning dependency conflicts), run the self-contained demo script:
-```cmd
-python scripts/run_demo.py
+## 4. Verification & Reproducible Benchmarks
+
+### Automated Tests & Contract Gates
+Run from `C:\chroma-agent-alpha`:
+```powershell
+.\venv\Scripts\python.exe -m pytest -q
+# 109 passed, 3 warnings (0 failed, 0 skipped)
+
+.\venv\Scripts\python.exe scripts\test_software_track.py          # 5/5 passed
+.\venv\Scripts\python.exe scripts\loop1_ghost_runtime.py scripts\gnn_deconv.py       # PASS
+.\venv\Scripts\python.exe scripts\loop1_ghost_runtime.py scripts\spectral_match.py   # PASS
+.\venv\Scripts\python.exe -m chroma_phase3.benchmark --quick       # writes outputs/benchmark_results.json
 ```
-*Note: This script automatically detects if PyTorch or PyTorch Geometric are missing and executes a pure NumPy-based mathematical simulation of the GNN deconvolution layer. It runs in under 15 seconds and outputs detailed validation logs.*
 
----
+### Benchmark Suite Summary (`outputs/benchmark_results.json`, `12,721` Curated Records)
 
-## 4. How to Run
+| Suite / Dataset | Key Verified Metrics |
+|---|---|
+| `SYNTHETIC_AGG_FULL` (3 seeds, `a=2.0`) | `top1=0.750`, `rank1_or_isomer_tie=0.9167`, `top3=1.000`, `FDR=0.0556`, `frag_ratio=1.0`, `component_cosine=0.9621` |
+| `SYNTHETIC_RI_CAL` (Kovats calibrated vs uncalibrated) | `top1=0.8333` vs `0.750`, `top3=0.9583` vs `0.9167`, **`FDR=0.000`** vs `0.1111`, `area_recovery_error=0.0601` |
+| `HP_MS.CDF` (`n=4`) | `top1=0.500`, `rank1_or_isomer_tie=1.000`, `top3=1.000`, `FDR=0.000`, `frag_ratio=1.0` |
+| `FAME_SERIES_MODE` (`n=23`) | `top1=0.1739`, `rank1_or_isomer_tie=0.3043`, `top3=0.7391`, `FDR=0.200`, `abstain_rate=0.4348` |
+| `ETHANOL_FID` | `all_msi4_fid=True` (`0` hallucinated IDs on 1D FID) |
+| Biological stress (`bio_a0806_079`, `bio_131221ajcsa06_1`) | `24/24` (`MSI-2=6, MSI-3=18, 0` vague) and `87/87` (`MSI-2=24, MSI-3=63, 0` vague) |
 
-### 1. Launch Services
-Start the LiteLLM proxy and FastAPI server by running the startup batch script:
+### Live Instrument & Public Repository Validation (V3, `2026-12-14`)
+
+| File / Format | Source | Observed V3 Pipeline Outcome |
+|---|---|---|
+| `Alkane_2.cdf` | Zenodo `10604540` | `33` peaks (`0 -> 33` after FWHM fix), **`25/25` C10-C34 n-alkanes matched** (`mono=True`), `20/33` spectral matches (`3.9s`) |
+| `EMILY_FAMESTANDARD01.CDF` | MetaboLights `MTBLS27` | `38` peaks (`4 -> 38` after FWHM fix), **`36/38` matched** (`MSI-2=10, MSI-3=26`), **`21` FAME/methyl hits** (`1.0s`) |
+| `Cont13_1.cdf` | Zenodo `10604540` | `48` peaks (`40 -> 48`), **`45/48` matched** (`MSI-2=7, MSI-3=38, MSI-4=3`) (`2.7s`) |
+| `Dg41.mzML` (`108.7 MB`) | MetaboLights `MTBLS16826` | Noise ripples cut **`929 -> 166` (-82.1%)**, runtime **`281.56s -> 95.9s` (-65.9%)**, `144/164` matched (`0` artifact names) |
+| `N163.qgd` vs `Blank1.qgd` | MetaboLights `MTBLS16810` | Multi-encoding `.qgd` fix lifted N163 to `150/151` matched; opt-in `--blank` filters carry-over artifacts (`85 -> 82` raw, `102 -> 98` deconv) keeping all `37/37` `MSI-2` analytes |
+| `VARIAN1.CDF`, `openlab_179.ch`, `chemstation_30.ch` | 1D FID benchmarks | `9/9`, `14/14`, and `26/26` remain `Unidentified` (`MSI-4`, `0` LLM calls wasted) |
+
+Known scope boundary: Agilent binary `P2_1.D` (`MSPeak.bin`) remains outside pure-Python parsing and requires external ProteoWizard `msconvert`.
+
+## 5. How to Run Services
+
+Start LiteLLM (`:4000`), FastAPI Dashboard/API (`:8001`), Phase 2 Sidecar (`:8002`, `JEV_ENABLED=true`), Phase 3 Sidecar (`:8003`), and n8n (`:5678`):
 ```cmd
 .\start_all_services.cmd
 ```
-This runs:
-*   LiteLLM Proxy on `http://localhost:4000`
-*   FastAPI backend on `http://localhost:8001`
-*   n8n workflow manager on `http://localhost:5678`
+Stop all services cleanly:
+```cmd
+.\stop_all_services.cmd
+```
+Dashboard: `http://localhost:8001` (`raw_data/` startup baseline prevents pre-existing files from re-running on boot; newly added files auto-trigger once).
 
-### 2. Autonomous Watcher (n8n Integration)
-The watcher polls the `raw_data/` folder every 3 seconds:
-1.  Navigate to `http://localhost:5678` and import the n8n workflow from `n8n/chroma_workflow.json`.
-2.  Drop any chromatography `.cdf`, `.mzML`, `.D`, or `.xms` file in the `raw_data/` directory.
-3.  The file watcher automatically triggers ingestion, deconvolution, spectral matching, and deposits the final report in `processed_results/`.
-
----
-
-## 5. Benchmarking Results
-
-Our GNN-driven deconvolution and parameter adaptation models resolve significant chromatography processing bottlenecks:
-
-### Peak Deconvolution Partitioning
-Compared against standard SciPy peak integration (which double-counts signals in overlapping elution regions), the GCN deconvolution successfully partitioned shared signals and resolved significant double-counting errors:
-
-| Dataset | Total Peaks | Co-eluting Peaks | Avg GNN Purity | Raw Area (mAU·min) | Corrected Area (mAU·min) | Overlap Error Corrected |
-|---|---|---|---|---|---|---|
-| **FAME Mix 30** | 23 | 22 | 0.576 | 948.52 | 485.84 | **46.1% to 48.8%** |
-| **PE-2 (Polymer)** | 286 | 286 | 0.518 | 1,924,763.54 | 1,037,703.85 | **46.1%** |
-| **PE-5 (Polymer)**| 178 | 178 | 0.524 | 2,236,502.54 | 1,155,426.75 | **48.3%** |
-
-### Additional Upgrades Benchmarking
-- **System Suitability Testing (SST):** Accuracy validated against simulated peaks: tailing factor calculated as 1.013 for a perfect Gaussian peak, and 1.623 for tailing Exponentially Modified Gaussian (EMG) peaks.
-- **Multi-Sample Alignment:** Downsampled Sakoe-Chiba constrained Dynamic Time Warping (DTW) executes in **110ms** per run (a 300x speedup compared to raw signal DTW at 45.5s), correcting column drift and achieving $R=1.000$ signal correlation.
-- **Adaptive Proximity Thresholds:** In regions with highly identical spectra (cosine similarity = 1.0), the threshold dynamically shrinks from 0.700 to 0.663, and down to 0.464 for dense 3-component clusters, preventing GCN over-smoothing.
-- **EMG Fitting Solver Performance:** Restricting non-linear curve fitting to co-eluting groups of size $\le 5$ resolves CPU hangs and enables deconvolution of large files (620 peaks) to complete in under 12 seconds.
-- **Softmax Validation:** Every single GCN prediction satisfied the softmax constraint (`softmax_valid: true`), proving that split probabilities summed to exactly 1.0 for each node.
-
-### Validation & Suitability Criteria
-To prevent false-positive peak boundaries and ensure reproducibility, CHROMA-AGENT-ALPHA applies a multi-level validation suite to all deconvolved chromatograms:
-1. **Mathematical Constraints (Softmax Sum):** The GCN purity partitions ($\theta_i$) for co-eluting peaks are validated using a softmax loss check:
-   $$\sum_{i=1}^{K} \theta_{ij} = 1.0 \quad \forall j \in \text{scans}$$
-   Any deviation $> 10^{-6}$ triggers a warning and initiates fallback numerical normalization.
-2. **USP System Suitability Testing (SST) Thresholds:**
-   - **Tailing Factor ($T$):** Validated to be $0.95 \le T \le 2.0$. Values outside this range (e.g., extreme tailing $T > 2.0$) are flagged for column-health review.
-   - **Theoretical Plates ($N$):** Checks for column efficiency ($N \ge 2000$ plates/meter).
-   - **Resolution ($R_s$):** Evaluates peak separation quality. A resolution boundary $R_s < 1.5$ automatically triggers Stage 5 GNN-EMG deconvolution.
-3. **Deconvolution Area Integrity:** The sum of corrected peak areas must match the total integrated area of the raw cluster within $\pm 0.5\%$, preventing signal loss or artificial amplification.
-
-### Comparison with State-of-the-Art (SOTA) Tools
-CHROMA-AGENT-ALPHA is designed to fill specific operational gaps left by existing packages:
-
-| Metric / Feature | pyOpenMS (Standard) | PeakDetective (Deep Learning) | CHROMA-AGENT-ALPHA |
-|---|---|---|---|
-| **Peak Shape Model** | Symmetric Gaussian / EMG only | CNN-based shape-free | **Adaptive GNN-EMG Hybrid** |
-| **Peak Overlap Handling** | Rigid curve fitting (fails on highly distorted peaks) | Deep learning classification | **GNN Node Clustering + Softmax Partitioning** |
-| **Computational Footprint** | Low (CPU) | High (Requires GPU clusters for training) | **Low (CPU-optimized GNN with NumPy fallback)** |
-| **Cost Control** | Free (Local) | Free (Local) | **Strict Budget Guardrails (₹500/mo cap)** |
-| **Vendor Independence** | Medium (Requires conversion) | Low (Tuned to specific mzXML formats) | **High (Integrated Agilent, Thermo, Waters parsers)** |
-| **FAIR Data Lineage** | None (Raw file output) | None | **Integrated Zarr v3 + LaminDB SQLite Registry** |
-
----
-
-## 6. Self-Driving Labs (SDL) Utility
-CHROMA-AGENT-ALPHA functions as a critical real-time telemetry processing layer for closed-loop self-driving laboratories:
-- **Continuous-Flow Reactor Coupling:** The pipeline can be coupled directly to automated continuous-flow reactors. By processing and deconvolving overlapping chromatograms in real-time (under 12 seconds), it feeds accurate product concentrations directly to Bayesian optimization loops (e.g., Summit, Olympus) without manual intervention.
-- **Error Propagation Mitigation:** Standard integration tools introduce significant area double-counting errors in overlapping peaks (of which 46.1% to 48.8% of these double-counting errors are resolved by our GCN deconvolution), propagating noise into reaction yield calculations that can throw off Bayesian optimization.
-- **FAIR Compliance in High-Throughput Screening:** In automated synthesis, thousands of raw runs are generated. CHROMA-AGENT-ALPHA’s automatic Zarr compression and LaminDB database entry ensure metadata traceability is preserved out-of-the-box, fulfilling institutional FAIR requirements.
-
----
-
-## 7. Future Roadmap: Predictive Chromatogram Simulation
-To transition `CHROMA-AGENT-ALPHA` from a post-run processing pipeline to an active, closed-loop decision engine, the future development roadmap targets the integration of an in-silico chromatogram simulator:
-- **Physics-Informed Hybrid Modeling (GNN-QSPR):** A Graph Neural Network (GNN) will predict thermodynamic interaction constants ($\Delta H_{\text{vap}}$ and $\Delta S_{\text{vap}}$) directly from molecular SMILES graphs (enabling simulation of unseen, newly synthesized compounds). These constants feed into dynamic capillary flow (Poiseuille) and retention (Clausius-Clapeyron) solver matrices.
-- **Active Method Development Loop:** If the GNN deconvolution stage detects overlapping peaks with a resolution $R_s < 1.0$ that cannot be mathematically resolved, the agent will simulate alternative oven temperature ramps and flow rates to physically separate the compounds in a subsequent injection.
-- **Autonomous Method Translation & Flow Calibration:** Integrates translation algorithms (Blumberg scaling theory) to automatically adapt GC parameters when switching carrier gases (e.g., Helium to Hydrogen) or scaling column dimensions, ensuring vendor-agnostic method portability.
-- **Dormant Blueprint Ready:** The physical solvers and model architecture skeleton are laid out in [gc_modeler.py](file:///C:/chroma-agent-alpha/scripts/gc_modeler.py) and are prepared for future validation phases.
+## 6. Scientific Roadmap
+- [gc_modeler.py](scripts/gc_modeler.py) provides the skeleton for future in-silico chromatogram modeling and closed-loop oven/flow method optimization.

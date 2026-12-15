@@ -1,8 +1,8 @@
 # GSD Persistent State Map — CHROMA-AGENT-ALPHA
 
 ## Current Project Phase
-- **Phase**: UI Optimization & Pipeline Robustness
-- **Status**: Stable & Verified
+- **Phase**: Phase 3 V3 Production Verified & OpenRouter Enabled (`2026-12-14`)
+- **Status**: Stable & Verified (`109/109` pytest passing, `0` failed, `0` skipped)
 - **Active Task**:
   1. Increased file upload limit in `pipeline_server.py` to `300 MB`, enabling large instrument raw files (e.g. `131221ajcsa23_1.cdf`) to upload and list in the UI.
   2. Optimized model fallback configurations (`models_to_try`) to prioritize fast, high-availability flash models (`gemini-2.5-flash-lite`, `gemini-3-flash-agent`, `gemini-3.5-flash-low`) and shortened individual timeouts to `20s`, preventing pipeline hangs during rate limits.
@@ -36,35 +36,31 @@
       - Quarantined 4 poisoned `2,557`-byte dummy `.mzML` files from `raw_data/` to `_phase3_backup_20261211/quarantined_dummy_mzml/`.
       - Added `tests/test_phase3_custom_e2e.py` (FastAPI `TestClient` E2E + auth/traversal guards, real `.mzML`/`.qgd`/`.dx`/`.ch` invariants, biological `a0806_079.cdf` E2E -> DTW alignment -> Zarr roundtrip, area ratio + scale invariance + Kovats `|ΔRI|>50` hard reject + siloxane guard).
       - Verified `venv\Scripts\python.exe -m pytest -q`: **`64 passed, 3 warnings`** (0 failed, 0 skipped); fresh `outputs/benchmark_results.json` regenerated.
+  24. **Accuracy 5-Bug Promotion, Wave 1-3 Hardening & V3 NetCDF/OpenRouter Upgrades (`2026-12-14`)**:
+      - Promoted Shimadzu `.qgd` multi-encoding decoder (types 0-3 at `mz/20.0`), bounded co-eluting region splitting (`MAX_REGION_PEAKS=6`, `MAX_REGION_SPAN=0.6` min) + scan reload, Stage 3 `cos_fwd`/`cos_rev`/`ambiguous`, Stage 4 `_is_fid_no_spectrum()` guard, and curated SQLite blocklist purge (`12,724 -> 12,721` records, `10,053` `key14`, preserving 5 `z C* FAME internal standard` rows).
+      - Hardened `scripts/parse_cdf.py` (`Dg41.mzML` noise `929 -> 166` `-82.1%`, runtime `281.56s -> 95.9s` `-65.9%`), `scripts/spectral_match.py` (`subtract_blank_peaks` + `--blank` CLI exclusion on `N163` vs `Blank1`), and `scripts/pipeline_server.py` startup `baseline_stats` snapshot.
+      - Fixed `chroma_phase3/parse_cdf_v2.py` high-baseline FWHM collapse via prominence-relative `peak_widths` + adaptive SavGol (`Alkane_2.cdf` `0 -> 33` peaks / `25/25` C10-C34; `EMILY_FAMESTANDARD01.CDF` `4 -> 38` peaks / `36/38` matched; `Cont13_1.cdf` `40 -> 48` peaks / `45/48` matched).
+      - Verified `pytest -q`: **`109 passed, 3 warnings`** (`0` failed, `0` skipped); `test_software_track.py` `5/5`; ghost runtime `PASS`; `SYNTHETIC_AGG_FULL` (`top1=0.750`, `rank1_or_isomer_tie=0.9167`, `top3=1.000`, `FDR=0.0556`), `SYNTHETIC_RI_CAL` (`top1=0.8333`, `FDR=0.000`).
+      - Updated OpenRouter (`$9.80` credit live) configs across `litellm_config.yaml`, `start_all_services.cmd`, and companion sidecars (`:8002` `jev_systemone`, `:8003` vector/vision).
 
 
 
 
 
 ## Workspace Configuration
-- **API Environment**:
-  - `ANTIGRAVITY_BASE_URL`: `http://localhost:8080` (Claude local proxy)
-  - `ANTIGRAVITY_MODEL`: `claude-opus-4-6-thinking` (Primary proxy model configured)
-- **FastAPI Backend Server**:
-  - URL: `http://localhost:8001`
-  - Mode: Active (unbuffered logging `-u` enabled, process UID verified)
-- **LiteLLM Config**:
-  - URL: `http://localhost:4000`
-  - Configuration: `C:\chroma-agent-alpha\litellm_config.yaml`
-- **n8n Instance**:
-  - URL: `http://localhost:5678`
-- **Antigravity Claude Proxy**:
-  - URL: `http://localhost:8080`
+- **FastAPI Backend Server**: `http://localhost:8001` (`scripts/pipeline_server.py`)
+- **LiteLLM Proxy**: `http://localhost:4000` (`litellm_config.yaml`)
+- **Phase 2 AI Sidecar**: `http://127.0.0.1:8002` (`JEV_ENABLED=true`, `jev_systemone`)
+- **Phase 3 Sidecar**: `http://127.0.0.1:8003` (`12,691` vectors, multimodal critic)
+- **n8n Instance**: `http://localhost:5678`
+- **OAuth Proxy (`:8080`)**: Disabled (`ENABLE_CLAUDE_PROXY=false` in `scripts/watchdog.py`)
+
+## Routing & Budget Governance (`litellm_config.yaml`)
+- **T1 Scout**: `openrouter/meta/muse-ember-1.1:free` -> `openrouter/free` -> `openrouter/nvidia/nemotron-3.5-super-vl:free` -> `openrouter/upstage/solar-mini-4-5` -> Gemini BYOK
+- **T2 Analyst**: `openrouter/nvidia/nemotron-3.5-super-vl:free` -> `openrouter/free` -> `openrouter/deepseek/deepseek-v4.1-flash-1017` -> Gemini BYOK
+- **T3 Architect**: `openrouter/nvidia/nemotron-3-ultra-550b-a55b:free` -> `openrouter/qwen/qwen4-35b-a3b` -> `gemini-byok-pro`
+- Fast failover (`num_retries: 1`, `retry_after: 2`, `allowed_fails: 1`) prevents upstream `429` stalls.
 
 
 
-## Budget Governance (₹500 / month limit)
-- **OpenRouter Credit Limit**: Set to `$3.097 / monthly` (approx. ₹258/month), ensuring a strict buffer under the ₹500/month maximum limit.
-- **Model Efficiency Tiers (4-Stage Load-Balanced / Failover)**:
-  - **T1 Scout**: `google/gemini-2.5-flash-lite` -> Fallbacks: `qwen-2.5-7b-instruct:free` -> BYOK direct keys -> Local proxy.
-  - **T2 Analyst**: `google/gemma-4-31b-it:free` -> Fallbacks: `qwen-2.5-coder-32b-instruct:free` -> BYOK `gemini-2.5-flash` -> Local proxy.
-  - **T3 Architect**: `deepseek/deepseek-v4-flash` -> Fallbacks: `qwen-2.5-coder-32b-instruct:free` -> BYOK `gemini-2.5-pro` -> Local proxy.
-  - **T3-CoT (Reasoning)**: `deepseek-r1-distill-qwen-32b` -> Fallbacks: BYOK `gemini-2.5-pro` -> Local proxy.
-- **BYOK & Load-Balancing Config**:
-  - Direct Gemini API Keys (Account 1 and Account 2 round-robin) are integrated, providing high-RPM load-balancing and direct cloud fallback at ₹0 cost.
-  - Proxy fallback routes requests locally to localhost:8080 when cloud endpoints fail, securing 100% pipeline stability under credit exhaustion or network outages.
+- Direct Gemini BYOK keys (`GEMINI_API_KEY_ACCOUNT_1..3` in `.env`, never committed) backstop OpenRouter when needed.

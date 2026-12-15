@@ -12,7 +12,7 @@ from pathlib import Path
 import netCDF4 as nc
 import numpy as np
 from scipy import sparse
-from scipy.signal import find_peaks
+from scipy.signal import find_peaks, savgol_filter
 from scipy.sparse.linalg import spsolve
 
 # Patch pyteomics MzML._handle_binary to avoid ValueError: The truth value of an empty array is ambiguous on empty binary arrays
@@ -545,6 +545,45 @@ def load_csv_tsv(filepath: str) -> tuple[np.ndarray, np.ndarray, dict]:
     return rt, intensity, meta
 
 
+def _decode_qgd_scan(scan_bytes):
+    """Decode one Shimadzu .qgd/.gcd scan (32B header + peak records).
+
+    u16[10] (bytes 20:22) = encoding scan_type, u16[11] (bytes 22:24) = n_peaks.
+    Types 1/2/3 are full-scan with mz_raw/20.0 Da:
+      type 2: 4B/peak <HH (uint16 intensity)
+      type 3: 5B/peak <H + uint24le intensity
+      type 1: 6B/peak <HI (uint32 intensity)
+    Type 0 (legacy SIM/MRM): 6B/peak <HI with mz_raw/100.0.
+    Returns (mz_array, intensity_array).
+    """
+    mz_vals, int_vals = [], []
+    if len(scan_bytes) < 32:
+        return np.array(mz_vals, dtype=np.float64), np.array(int_vals, dtype=np.float64)
+    peak_bytes = scan_bytes[32:]
+    scan_type, n_peaks_hdr = struct.unpack("<HH", scan_bytes[20:24])
+    if scan_type == 2:
+        rec_size, mz_div = 4, 20.0
+    elif scan_type == 3:
+        rec_size, mz_div = 5, 20.0
+    elif scan_type == 1:
+        rec_size, mz_div = 6, 20.0
+    else:
+        rec_size, mz_div = 6, 100.0
+    n_peaks = min(n_peaks_hdr, len(peak_bytes) // rec_size) if n_peaks_hdr else len(peak_bytes) // rec_size
+    for p_idx in range(n_peaks):
+        rec = peak_bytes[p_idx * rec_size : (p_idx + 1) * rec_size]
+        mz_raw = struct.unpack("<H", rec[0:2])[0]
+        if scan_type == 2:
+            int_val = struct.unpack("<H", rec[2:4])[0]
+        elif scan_type == 3:
+            int_val = int.from_bytes(rec[2:5], "little")
+        else:
+            int_val = struct.unpack("<I", rec[2:6])[0]
+        mz_vals.append(round(mz_raw / mz_div, 2))
+        int_vals.append(float(int_val))
+    return np.array(mz_vals, dtype=np.float64), np.array(int_vals, dtype=np.float64)
+
+
 def load_qgd(filepath: str) -> tuple[np.ndarray, np.ndarray, dict, list]:
     """Load retention time, intensity arrays (TIC), metadata, and scan spectra from a Shimadzu GC-MS .qgd or .gcd file."""
     import olefile
@@ -573,15 +612,8 @@ def load_qgd(filepath: str) -> tuple[np.ndarray, np.ndarray, dict, list]:
         offset, _, end_offset, _ = struct.unpack('<IIII', idx_raw[i*16 : (i+1)*16])
         scan_bytes = ms_raw[offset:end_offset]
         
-        mz_vals = []
-        int_vals = []
-        if len(scan_bytes) >= 32:
-            peak_bytes = scan_bytes[32:]
-            n_peaks = len(peak_bytes) // 6
-            for p_idx in range(n_peaks):
-                mz_raw, int_val = struct.unpack('<HI', peak_bytes[p_idx*6 : (p_idx+1)*6])
-                mz_vals.append(round(mz_raw / 100.0, 2))
-                int_vals.append(float(int_val))
+        mz_arr, int_arr = _decode_qgd_scan(scan_bytes)
+        mz_vals, int_vals = mz_arr.tolist(), int_arr.tolist()
                 
         spectra_data.append((np.array(mz_vals, dtype=np.float64), np.array(int_vals, dtype=np.float64)))
         
@@ -646,34 +678,57 @@ def detect_peaks(rt: np.ndarray, corrected: np.ndarray,
                  prominence_pct: float = 0.005) -> list[dict]:
     """Find chromatographic peaks in baseline-corrected signal.
     height_pct and prominence_pct are fractions of max corrected intensity.
-    Adaptive thresholds: caps the relative threshold to prevent massive dominant peaks from inflating it."""
+    Adaptive thresholds: caps relative threshold and smooths detection only (raw corrected kept for area)."""
     max_val = corrected.max()
     if max_val <= 0:
         return []
 
-    # Calculate relative threshold and apply a cap to protect minor peaks in high dynamic range samples
-    calc_height = max_val * height_pct
-    calc_prominence = max_val * prominence_pct
-    
-    height_threshold = min(calc_height, 10000.0)
-    prominence_threshold = min(calc_prominence, 5000.0)
+    n = len(corrected)
+    if n >= 15:
+        win, poly = 7, 2
+    elif n >= 11:
+        win, poly = 5, 2
+    else:
+        win, poly = 3, 1
+    smooth = savgol_filter(corrected, win, poly) if n >= win else corrected
+
+    if max_val > 1e6:
+        height_cap = max(10000.0, max_val * 0.004)
+        prom_cap = max(5000.0, max_val * 0.002)
+    else:
+        height_cap, prom_cap = 10000.0, 5000.0
+
+    height_threshold = min(max_val * height_pct, height_cap)
+    prominence_threshold = min(max_val * prominence_pct, prom_cap)
+
+    dt = float(np.median(np.diff(rt))) if n > 1 else 0.006
+    eff_dist = max(distance_pts, int(round(0.025 / dt))) if dt > 0 else distance_pts
 
     indices, props = find_peaks(
-        corrected,
+        smooth,
         height=height_threshold,
-        distance=distance_pts,
+        distance=eff_dist,
         prominence=prominence_threshold,
     )
+
+    d2 = np.diff(corrected, n=2) if n >= 5 else np.array([0.0])
+    mad_d2 = float(np.median(np.abs(d2 - np.median(d2))))
+    noise_sigma = mad_d2 / (0.67449 * np.sqrt(6.0))
 
     peaks = []
     for i, idx in enumerate(indices):
         left = int(props["left_bases"][i])
         right = int(props["right_bases"][i])
-        
+
         # Ignore high-frequency noise spikes or electrical artifacts under 3 scan points wide
         if (right - left) < 3:
             continue
-            
+
+        if noise_sigma > 0:
+            flank_base = 0.5 * (float(corrected[left]) + float(corrected[right]))
+            if (float(corrected[idx]) - flank_base) < 3.0 * noise_sigma:
+                continue
+
         area = float(np.trapezoid(y=corrected[left : right + 1].clip(min=0), x=rt[left : right + 1]))
         peaks.append({
             "peak_index": int(idx),

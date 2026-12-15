@@ -461,6 +461,14 @@ def run_parse_cdf(req: ParseRequest, username: str = Depends(authenticate_user))
     }
 
 
+def _is_fid_no_spectrum(p) -> bool:
+    """True when peak carries no usable MS spectrum (GUARDRAIL: never enrich)."""
+    if p.get("abstain_reason") == "fid_no_spectrum":
+        return True
+    mz = p.get("mz_values")
+    return (not mz) or (len(mz) == 1 and float(mz[0]) == 0.0)
+
+
 @app.post("/run/enrich")
 def run_enrich(req: EnrichRequest, username: str = Depends(authenticate_user)):
     """
@@ -496,8 +504,13 @@ def run_enrich(req: EnrichRequest, username: str = Depends(authenticate_user)):
     if (has_tms_matches or has_tms_spectral_evidence) and "trimethylsilyl" not in enrich_context.lower() and "tms" not in enrich_context.lower():
         enrich_context += ", TMS (trimethylsilyl) derivatized sample"
 
-    # Filter only peaks that are actually unidentified or unknown to save API calls and time
-    peaks_to_enrich = [p for p in req.peaks if _is_unidentified_label(p.get("compound_name"))]
+    # Filter only peaks that are actually unidentified or unknown to save API calls and time.
+    # FID/no-spectrum peaks are excluded entirely: no sidecar/LLM call can recover
+    # identity without an EI spectrum, and enrichment overwrites honest MSI-4 abstentions.
+    peaks_to_enrich = [
+        p for p in req.peaks
+        if _is_unidentified_label(p.get("compound_name")) and not _is_fid_no_spectrum(p)
+    ]
     
     # Sort by peak area and height descending to prioritize significant signals
     peaks_to_enrich.sort(
@@ -1894,7 +1907,7 @@ def run_full_pipeline(req: ParseRequest, username: str = Depends(authenticate_us
             try:
                 result = subprocess.run(
                     [PYTHON, str(SCRIPTS_DIR / "gnn_deconv.py"), str(parse_output)],
-                    capture_output=True, text=True, timeout=120, cwd=str(BASE_DIR)
+                    capture_output=True, text=True, timeout=300, cwd=str(BASE_DIR)
                 )
                 if result.returncode == 0:
                     stages_completed.append("deconv")
@@ -2049,7 +2062,7 @@ def run_autonomous_pipeline(file_path: Path, sample_id: str, currently_processin
         # Run deconv
         subprocess.run(
             [PYTHON, str(SCRIPTS_DIR / "gnn_deconv.py"), str(parse_output)],
-            capture_output=True, text=True, timeout=120, cwd=str(BASE_DIR)
+            capture_output=True, text=True, timeout=300, cwd=str(BASE_DIR)
         )
         
         WATCHER_STATUS["stages_completed"].append("deconv")
@@ -2136,76 +2149,107 @@ def get_path_size(path: Path) -> int:
     return 0
 
 
+def _stat_key(path):
+    """(size, mtime_ns) snapshot key; None on OSError (vanished mid-scan)."""
+    try:
+        return (get_path_size(path), path.stat().st_mtime_ns)
+    except OSError:
+        return None
+
+
+def _build_baseline_stats(raw_dir):
+    """Snapshot (size, mtime_ns) of every supported file present at watcher startup.
+
+    Files in this snapshot are pre-existing: Auto-Ingest must not fire on them
+    unless their size/mtime later changes (operator dropped/modified after boot).
+    """
+    baseline = {}
+    try:
+        candidates = [f for f in raw_dir.iterdir() if f.suffix.lower() in SUPPORTED_EXTENSIONS]
+    except OSError:
+        return baseline
+    for p in candidates:
+        key = _stat_key(p)
+        if key is not None:
+            baseline[p] = key
+    return baseline
+
+
+def _scan_raw_dir_once(raw_dir, proc_dir, results_dir, file_sizes, currently_processing, baseline_stats, launch_fn=None):
+    """One poll pass. Returns list of launched paths.
+
+    Baseline rule: a path still matching its startup (size, mtime_ns) is skipped.
+    New/changed paths enter the existing size-stability check; on launch the
+    baseline is updated so the same state never re-fires.
+    """
+    launched = []
+    raw_files = [f for f in raw_dir.iterdir() if f.suffix.lower() in SUPPORTED_EXTENSIONS]
+    for path in raw_files:
+        sample_id = path.stem
+
+        # If the final Excel results file already exists, we consider it processed
+        if (results_dir / f"{sample_id}_results.xlsx").exists():
+            continue
+
+        # If currently processing, skip
+        if sample_id in currently_processing:
+            continue
+
+        # Skip manually uploaded files from UI
+        if (proc_dir / f"{sample_id}.manual").exists():
+            continue
+
+        curr_stat = _stat_key(path)
+        if curr_stat is None:
+            continue
+        if baseline_stats.get(path) == curr_stat:
+            continue  # unchanged pre-existing file: never auto-fire
+
+        # File size stability check (ensure GC-MS/HPLC finished writing)
+        prev_size = file_sizes.get(path)
+        if prev_size is None or curr_stat[0] != prev_size:
+            file_sizes[path] = curr_stat[0]
+            print(f"[AUTONOMOUS TRIGGER] Detected file write in progress: {path.name} (size: {curr_stat[0]} bytes)")
+            continue
+
+        # Size has not changed since last check (3s ago), safe to process
+        print(f"[AUTONOMOUS TRIGGER] File size stabilized: {path.name}. Starting autonomous run...")
+        baseline_stats[path] = curr_stat  # consume: fire once per distinct state
+        launched.append(path)
+        if launch_fn is not None:
+            launch_fn(path)
+        else:
+            currently_processing.add(sample_id)
+            WATCHER_STATUS["active"] = True
+            WATCHER_STATUS["current_file"] = path.name
+            WATCHER_STATUS["stage"] = "starting"
+            WATCHER_STATUS["stages_completed"] = []
+            WATCHER_STATUS["last_error"] = None
+            threading.Thread(
+                target=run_autonomous_pipeline,
+                args=(path, sample_id, currently_processing),
+                daemon=True,
+            ).start()
+    return launched
+
+
 def watch_raw_data_folder():
     """Background directory poll watcher for autonomous chromatography file ingestion.
     Checks raw_data/ every 3 seconds for new chromatography files, waits for file write completion,
-    then automatically executes the full parse -> deconv -> match -> enrich pipeline."""
+    then automatically executes the full parse -> deconv -> match -> enrich pipeline.
+    Startup baseline: files already present (and unchanged) at boot never auto-fire."""
     print(f"[AUTONOMOUS TRIGGER] Folder watcher started on {RAW_DIR}")
-    
+
     file_sizes = {}
     currently_processing = set()
-    
+    baseline_stats = _build_baseline_stats(RAW_DIR)
+
     while True:
         try:
-            raw_files = [
-                f for f in RAW_DIR.iterdir()
-                if f.suffix.lower() in SUPPORTED_EXTENSIONS
-            ]
-            
-            for path in raw_files:
-                sample_id = path.stem
-                
-                # Check if already processed (exists in cache or results)
-                enriched_file = PROC_DIR / f"{sample_id}_enriched.json"
-                matched_file = PROC_DIR / f"{sample_id}_matched.json"
-                parsed_file = PROC_DIR / f"{sample_id}.json"
-                excel_file = RESULTS_DIR / f"{sample_id}_results.xlsx"
-                
-                # If the final Excel results file already exists, we consider it processed
-                if excel_file.exists():
-                    continue
-                
-                # If currently processing, skip
-                if sample_id in currently_processing:
-                    continue
-                
-                # Skip manually uploaded files from UI
-                manual_lock = PROC_DIR / f"{sample_id}.manual"
-                if manual_lock.exists():
-                    continue
-                
-                # File size/directory size stability check (to ensure GC-MS/HPLC finished writing)
-                curr_size = get_path_size(path)
-                prev_size = file_sizes.get(path)
-                
-                if prev_size is None or curr_size != prev_size:
-                    # File size is changing or just detected, record size and wait
-                    file_sizes[path] = curr_size
-                    print(f"[AUTONOMOUS TRIGGER] Detected file write in progress: {path.name} (size: {curr_size} bytes)")
-                    continue
-                
-                # Size has not changed since last check (3s ago), safe to process
-                print(f"[AUTONOMOUS TRIGGER] File size stabilized: {path.name}. Starting autonomous run...")
-                currently_processing.add(sample_id)
-                
-                # Initialize status
-                WATCHER_STATUS["active"] = True
-                WATCHER_STATUS["current_file"] = path.name
-                WATCHER_STATUS["stage"] = "starting"
-                WATCHER_STATUS["stages_completed"] = []
-                WATCHER_STATUS["last_error"] = None
-
-                # Run full pipeline in a separate thread
-                pipeline_thread = threading.Thread(
-                    target=run_autonomous_pipeline,
-                    args=(path, sample_id, currently_processing),
-                    daemon=True
-                )
-                pipeline_thread.start()
-                
+            _scan_raw_dir_once(RAW_DIR, PROC_DIR, RESULTS_DIR, file_sizes, currently_processing, baseline_stats)
         except Exception as scan_err:
             print(f"[AUTONOMOUS TRIGGER ERROR] Error scanning folder: {scan_err}")
-            
+
         time.sleep(3)
 
 
