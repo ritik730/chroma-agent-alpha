@@ -4,6 +4,7 @@ Isolation: all writes go to pytest tmp_path. Live processed/ and
 processed/chroma_store.zarr are never touched (data_store path monkeypatched).
 Real raw files under C:\\chroma-agent-alpha\\raw_data are read-only inputs.
 """
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -15,7 +16,7 @@ import pytest
 import parse_cdf
 from alignment import align_chromatogram_signals, map_and_align_peaks
 
-RAW = Path(r"C:\chroma-agent-alpha\raw_data")
+RAW = (Path(os.environ["CHROMA_BASE_DIR"]) / "raw_data") if os.environ.get("CHROMA_BASE_DIR") else (Path(__file__).resolve().parents[1] / "raw_data")
 HP_CDF = RAW / "HP_MS.CDF"
 
 

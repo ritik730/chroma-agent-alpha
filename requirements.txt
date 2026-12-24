@@ -6,7 +6,6 @@ cycler==0.12.1
 fonttools==4.62.1
 idna==3.13
 kiwisolver==1.5.0
-matchms
 matplotlib==3.10.9
 netCDF4==1.7.2
 numpy==2.4.4
@@ -21,8 +20,6 @@ requests==2.33.1
 scipy==1.17.1
 setuptools==82.0.1
 six==1.17.0
-torch
-torch_geometric
 tzdata==2026.2
 urllib3==2.6.3
 wheel==0.47.0

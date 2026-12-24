@@ -157,12 +157,12 @@ def generate_emg_peak(
 # 2. MACHINE LEARNING / QSPR PLACEHOLDERS (OPTION B - CORE THESIS TARGET)
 # =====================================================================
 
-class GNNQSPRModelPlaceholder:
+class QSPRModelPlaceholder:
     """
-    A Graph Neural Network framework that maps chemical structures (SMILES) 
+    A QSPR placeholder framework that maps chemical structures (SMILES) 
     to physical thermodynamic parameters (dH_vap, dS_vap).
     
-    To be expanded in PhD phase using PyTorch Geometric (torch_geometric).
+    To be expanded in PhD phase using deterministic NumPy/SciPy.
     """
     def __init__(self, model_path: Optional[str] = None):
         self.is_trained = False
@@ -176,7 +176,7 @@ class GNNQSPRModelPlaceholder:
         Fallback: Currently returns estimated values using group contribution indices
         if molecular weight is known.
         """
-        # TODO: Implement GCN/GAT Message Passing Neural Network
+        # TODO: Implement deterministic NumPy Message Passing Neural Network
         # Node features: Atom type (C, H, O, N, Cl), hybridization, aromaticity
         # Edge features: Bond type (single, double, triple, aromatic)
         
@@ -203,7 +203,7 @@ class GCChromatogramModeler:
     def __init__(self, column_length: float = 30.0, column_diameter_mm: float = 0.25):
         self.L = column_length
         self.r = (column_diameter_mm / 1000.0) / 2.0
-        self.qspr = GNNQSPRModelPlaceholder()
+        self.qspr = QSPRModelPlaceholder()
         
     def simulate_mixture(
         self, 

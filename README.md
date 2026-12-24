@@ -43,9 +43,13 @@ CHROMA-AGENT-ALPHA is an open-source, vendor-agnostic data processing pipeline a
 ```
 
 ### Canonical vs Legacy Guardrails
-- Active Phase 3 production runs strictly on deterministic numerical math (`NNLS/MCR-ALS + VarPro-EMG` and Stein-Scott matching in `chroma_phase3/`). Legacy `torch_geometric` / `PeakDeconvGCN` / `matchms` paths are removed from production and rejected by `scripts/loop1_ghost_runtime.py` and `scripts/test_software_track.py`.
+- Active Phase 3 production runs strictly on deterministic numerical math (`NNLS/MCR-ALS + VarPro-EMG` and Stein-Scott matching in `chroma_phase3/`). Legacy `torch_geometric` / `PeakDeconvGCN` / `matchms` paths are removed from production and rejected by `scripts/loop1_ghost_runtime.py` and `scripts/test_software_track.py`. The entrypoint filename `scripts/gnn_deconv.py` is retained strictly as a backward-compatible CLI/API wrapper around `chroma_phase3.deconv_v2`.
 - Proprietary `.D`/`.raw` folders convert via external `msconvert` where present and fail loudly (`400`/`500`/`504`) if missing or corrupted (no silent dummy `.mzML` XML fallback).
 - Stage 3 spectral matching never relies on LLM-generated cosines; Stage 4 optional enrichment (`:8002` / `:4000`) skips 1D FID peaks completely (`_is_fid_no_spectrum`).
+
+### Preprint Lineage & AI Disclosure
+- **ChemRxiv V1 (non-peer-reviewed preprint, 31 August 2026):** Kataria, D. DOI [10.26434/chemrxiv.15008097/v1](https://doi.org/10.26434/chemrxiv.15008097/v1). See [MANUSCRIPT_STATUS.md](MANUSCRIPT_STATUS.md) for the transition from the archived V1 draft to the Phase 3 V2 manuscript in preparation.
+- **AI Tool Usage Disclosure:** Generative AI coding and editorial assistants (Claude Code and Gemini/Antigravity) were used for software verification, refactoring, and documentation editing under direct author supervision. All mathematical formulations, test validations, and reported benchmarks were verified by Devendra Kataria. Stage 3 spectral matching remains strictly deterministic.
 
 ### LLM Cost Governance & Routing (`:4000`, `:8002`, `:8003`)
 - LiteLLM proxy (`http://127.0.0.1:4000`, [litellm_config.yaml](litellm_config.yaml)) routes optional Stage 4 unresolved peak queries free-first (`openrouter/meta/muse-ember-1.1:free`, `openrouter/nvidia/nemotron-3.5-super-vl:free`, `openrouter/nvidia/nemotron-3-ultra-550b-a55b:free`, `openrouter/free`), failing over quickly (`num_retries: 1`, `retry_after: 2`) to ultra-cheap OpenRouter backups (`upstage/solar-mini-4-5`, `deepseek/deepseek-v4.1-flash-1017`, `qwen/qwen4-35b-a3b`) and `.env` BYOK Google Gemini keys.

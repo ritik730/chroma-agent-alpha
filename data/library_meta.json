@@ -19,13 +19,13 @@
     "unique_key14": 10053
   },
   "sources": [
-    "C:\\Users\\yaduv\\Desktop\\Claude COde\\chroma-phase3\\libraries\\GCMS DB-Public-KovatsRI-VS3.msp",
-    "C:\\Users\\yaduv\\Desktop\\Claude COde\\chroma-phase3\\libraries\\GCMS DB-Public-FiehnRI-VS3.msp",
-    "C:\\Users\\yaduv\\Desktop\\Claude COde\\chroma-phase3\\libraries\\MassBank_GC_EI_2026.11.msp",
-    "C:\\Users\\yaduv\\Desktop\\Claude COde\\chroma-phase3\\data\\libraries\\GCMS_DB_FiehnBinbase-KovatRI-VS2.msp",
-    "C:\\Users\\yaduv\\Desktop\\Claude COde\\chroma-phase3\\data\\libraries\\GCMS_DB_MoNA-Volatile-KovatsRI.msp",
-    "C:\\Users\\yaduv\\Desktop\\Claude COde\\chroma-phase3\\data\\libraries\\FukusakiLab_GCMSLibraryHe20240606.msp"
+    "libraries/GCMS DB-Public-KovatsRI-VS3.msp",
+    "libraries/GCMS DB-Public-FiehnRI-VS3.msp",
+    "libraries/MassBank_GC_EI_2026.11.msp",
+    "data/libraries/GCMS_DB_FiehnBinbase-KovatRI-VS2.msp",
+    "data/libraries/GCMS_DB_MoNA-Volatile-KovatsRI.msp",
+    "data/libraries/FukusakiLab_GCMSLibraryHe20240606.msp"
   ],
-  "sqlite": "C:\\chroma-agent-alpha\\data\\library_curated.sqlite",
-  "npz": "C:\\chroma-agent-alpha\\data\\library_curated.npz"
+  "sqlite": "data/library_curated.sqlite",
+  "npz": "data/library_curated.npz"
 }

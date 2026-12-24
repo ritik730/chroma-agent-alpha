@@ -4,7 +4,7 @@
 
 ## IDENTITY & WORKSPACE
 - Repo: `C:\chroma-agent-alpha` (`venv\Scripts\python.exe`, Python 3.13 + pytest 9.1.1; no `torch_geometric`).
-- Isolated R&D: `C:\Users\yaduv\Desktop\Claude COde\chroma-phase3` (`phaseb_fixes\` + `EXCHANGE`).
+- Isolated R&D: external staging directory (never committed to repo; keep `.env` out of git).
 - Services: LiteLLM (`:4000`, `litellm_config.yaml`), Phase 2 sidecar (`:8002`), Phase 3 sidecar (`:8003`), FastAPI (`:8001`, `scripts/pipeline_server.py`), n8n (`:5678`). Skip `:8080` (`watchdog.py` gates behind `ENABLE_CLAUDE_PROXY=true`).
 
 ## PHASE 3 ARCHITECTURE (CURRENT PRODUCTION PATH)

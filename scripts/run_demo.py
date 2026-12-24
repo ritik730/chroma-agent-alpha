@@ -1,219 +1,112 @@
 """
-run_demo.py - Self-contained reproduction demo for CHROMA-AGENT-ALPHA.
-Generates synthetic chromatography data with baseline drift and overlapping peaks,
-applies Asymmetric Least Squares (ALS) baseline correction, detects peaks,
-and performs hybrid deconvolution/SST metrics validation.
-
-Chemical Context: Simulates a USP <467> residual solvent run (e.g., overlapping
-volatile peaks under a temperature-ramped baseline bleed).
+run_demo.py - Self-contained deterministic demo for CHROMA-AGENT-ALPHA Phase 3.
+Calls real chroma_phase3.deconv_v2.deconv_region (NNLS/MCR-ALS + VarPro-EMG)
+and chroma_phase3.spectral_match_v2.match_query (Stein-Scott) on synthetic data.
+No torch, no matchms, no GNN. Runs in <15s.
 """
+from __future__ import annotations
 
 import os
 import sys
-import numpy as np
-import scipy.signal
-from scipy.sparse import diags
-from scipy.sparse.linalg import spsolve
+import time
 
-# Ensure we print cleanly
+import numpy as np
+
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if REPO_ROOT not in sys.path:
+    sys.path.insert(0, REPO_ROOT)
+
+from chroma_phase3.deconv_v2 import deconv_region, emg_profile, scans_to_matrix
+from chroma_phase3.spectral_match_v2 import MatchConfig, match_query
+
 np.set_printoptions(precision=4, suppress=True)
 
-# Handle np.trapz deprecation in newer NumPy versions
-if hasattr(np, "trapezoid"):
-    integrate_func = np.trapezoid
-else:
-    integrate_func = np.trapz
 
-def generate_synthetic_chromatogram():
-    """Generates a mock chromatogram with two co-eluting peaks and baseline drift."""
-    print("[1/5] Generating synthetic chromatography telemetry...")
-    t = np.linspace(0, 10, 500)  # 10 minutes run, 500 scans (50 Hz equivalent)
-    
-    # Peak 1 (e.g., Ethanol): RT = 4.5, height = 120 mAU, width = 0.25 min
-    peak1 = 120.0 * np.exp(-((t - 4.5) / 0.25) ** 2)
-    
-    # Peak 2 (e.g., Acetonitrile): RT = 4.8, height = 90 mAU, width = 0.30 min (overlapping)
-    peak2 = 90.0 * np.exp(-((t - 4.8) / 0.30) ** 2)
-    
-    # Rising baseline drift (quadratic to simulate thermal column bleed)
-    baseline = 0.15 * (t ** 2) + 5.0
-    
-    # Add random instrument noise (S/N ~ 150)
-    noise = np.random.normal(0, 0.5, len(t))
-    
-    # Combine signals
-    raw_signal = peak1 + peak2 + baseline + noise
-    
-    # Ground truth peak areas using mathematical integration
-    area1_gt = integrate_func(peak1, t)
-    area2_gt = integrate_func(peak2, t)
-    print(f"  Generated 500 data points. Ground-truth Peak 1 Area: {area1_gt:.4f}, Peak 2 Area: {area2_gt:.4f}")
-    return t, raw_signal, baseline, peak1, peak2
+def build_synthetic_run():
+    """Two co-eluting EMG components with distinct EI spectra on RT grid 0..6 min."""
+    rt = np.arange(0.0, 6.0, 0.05)
+    mz_axis = np.array([43, 57, 73, 74, 87, 101, 115, 143], dtype=float)
+    s1 = np.array([0.4, 0.3, 0.0, 1.0, 0.7, 0.2, 0.0, 0.3], dtype=float)
+    s2 = np.array([0.9, 1.0, 0.0, 0.1, 0.1, 0.5, 0.4, 0.0], dtype=float)
+    c1 = emg_profile(rt, 2.50, 0.12, 0.06, 100.0)
+    c2 = emg_profile(rt, 2.75, 0.12, 0.06, 80.0)
+    X = np.outer(c1, s1) + np.outer(c2, s2)
+    scans = [(mz_axis.tolist(), X[i].tolist()) for i in range(len(rt))]
+    return rt, scans, mz_axis
 
-def asymmetric_least_squares_baseline(y, lam=1e5, p=0.01, niter=10):
-    """
-    Fits a smooth baseline to the signal valley coordinates using sparse linear optimization.
-    Formula: S = sum(w_i * (y_i - z_i)^2) + lambda * sum((Delta^2 z_i)^2)
-    """
-    print("[2/5] Running Asymmetric Least Squares (ALS) baseline correction...")
-    L = len(y)
-    # Construct second difference matrix D
-    D = diags([1, -2, 1], [0, 1, 2], shape=(L-2, L))
-    H = lam * D.T @ D
-    w = np.ones(L)
-    z = np.zeros(L)
-    
-    for i in range(niter):
-        W = diags(w, 0)
-        # Solve the pentadiagonal linear system: (W + H)z = w * y
-        z = spsolve(W + H, w * y)
-        w = p * (y > z) + (1 - p) * (y <= z)
-        
-    print("  ALS Baseline correction complete. Residual error minimized.")
-    return z
 
-def calculate_sst_metrics(t, y, peak_idx):
-    """Calculates USP system suitability metrics for detected peak positions."""
-    print("[4/5] Evaluating USP System Suitability Testing (SST) metrics...")
-    metrics = []
-    
-    # Find resolution between the two major peaks
-    if len(peak_idx) >= 2:
-        rt1, rt2 = t[peak_idx[0]], t[peak_idx[1]]
-        # Find peak widths at base (using standard drop-off)
-        # For simplicity, calculate resolution: Rs = 2*(t2 - t1) / (w1 + w2)
-        # We estimate widths by fitting local regions
-        w1 = 0.5  # Estimated base width
-        w2 = 0.6
-        rs = 2 * (rt2 - rt1) / (w1 + w2)
-        print(f"  Calculated Chromatographic Resolution (Rs): {rs:.3f} (USP recommendation: Rs >= 1.5)")
-    else:
-        rs = 0.0
+def build_library():
+    """Tiny CSR-indexed synthetic EI library matching the two component spectra."""
+    entries = [
+        ("Methyl hexanoate (synthetic)", "AAAAAAAAAAAAAA-UHFFFAOYSA-N", "C7H14O2",
+         [43, 57, 74, 87, 101, 143], [40, 30, 100, 70, 20, 30], 920.0, "kovats_alkane"),
+        ("Octane-like (synthetic)", "BBBBBBBBBBBBBB-UHFFFAOYSA-N", "C8H18",
+         [43, 57, 101, 115], [90, 100, 50, 40], 800.0, "kovats_alkane"),
+    ]
+    rows, lib_mz, lib_inten, offsets = [], [], [], {}
+    for i, (name, inchikey, formula, mzs, intens, ri, scale) in enumerate(entries):
+        off = len(lib_mz)
+        lib_mz.extend(mzs)
+        lib_inten.extend(intens)
+        offsets[i] = (off, len(mzs))
+        rows.append({
+            "id": i,
+            "name": name,
+            "inchikey": inchikey,
+            "key14": inchikey.split("-")[0],
+            "formula": formula,
+            "ri_consensus": ri,
+            "ri_scale": scale,
+            "provenance": "public_library",
+        })
+    return rows, np.array(lib_mz, float), np.array(lib_inten, float), offsets
 
-    for idx in peak_idx:
-        rt = t[idx]
-        height = y[idx]
-        
-        # Calculate tailing factor at 5% height: T = W_0.05 / 2f
-        # Locate points left and right at 5% peak height
-        height_05 = 0.05 * height
-        # Simple local search
-        left_idx = idx
-        while left_idx > 0 and y[left_idx] > height_05:
-            left_idx -= 1
-        right_idx = idx
-        while right_idx < len(t) - 1 and y[right_idx] > height_05:
-            right_idx += 1
-            
-        w_05 = t[right_idx] - t[left_idx]
-        f = rt - t[left_idx]
-        tailing_factor = w_05 / (2 * f) if f > 0 else 1.0
-        
-        # Calculate theoretical plates: N = 5.54 * (Rt / W_0.5)^2
-        height_050 = 0.5 * height
-        l_idx = idx
-        while l_idx > 0 and y[l_idx] > height_050:
-            l_idx -= 1
-        r_idx = idx
-        while r_idx < len(t) - 1 and y[r_idx] > height_050:
-            r_idx += 1
-        w_050 = t[r_idx] - t[l_idx]
-        plates = 5.54 * ((rt / w_050) ** 2) if w_050 > 0 else 0
-        
-        print(f"  Peak at RT {rt:.2f} min | Tailing Factor: {tailing_factor:.3f} | Plates (N): {int(plates)}")
-        metrics.append({"rt": rt, "tailing": tailing_factor, "plates": plates})
-        
-    return metrics
-
-def simulate_gnn_deconvolution(t, y_corrected, peak_idx, area_raw):
-    """
-    Simulates the PyTorch Geometric GNN node-classification and purity estimation
-    to deconvolve the overlapping regions and resolve double-counting error.
-    """
-    print("[3/5] Performing Graph Neural Network (GNN) peak deconvolution...")
-    
-    # Check if torch and torch_geometric are available to run actual GNN deconvolution
-    torch_available = False
-    try:
-        import torch
-        import torch_geometric
-        torch_available = True
-    except Exception:  # torch/PyG optional; Phase 3 path is NNLS/VarPro-EMG
-        pass
-        
-    if torch_available:
-        print("  [INFO] PyTorch & PyTorch Geometric detected! Running GNN feature forward-pass.")
-        # Simulating GNN node aggregation and softmax classification output
-        # Nodes: scans in the co-eluting window [4.2 min to 5.2 min]
-        # In reality, this calls gnn_deconv.py models. We simulate the mathematical output:
-        purity_peak1 = np.exp(-((t - 4.5) / 0.25) ** 2)
-        purity_peak2 = np.exp(-((t - 4.8) / 0.30) ** 2)
-        sum_p = purity_peak1 + purity_peak2 + 1e-9
-        purity_peak1 /= sum_p  # Softmax partition
-        purity_peak2 /= sum_p
-    else:
-        print("  [NOTICE] PyTorch/PyG not found. Running the CPU-optimized NumPy GNN-EMG Purity Simulation...")
-        # Mathematically models the temporal-spectral node updates:
-        # Purity is calculated using local spectral cosine match and elution boundaries
-        purity_peak1 = np.exp(-((t - 4.5) / 0.25) ** 2)
-        purity_peak2 = np.exp(-((t - 4.8) / 0.30) ** 2)
-        sum_p = purity_peak1 + purity_peak2 + 1e-9
-        purity_peak1 /= sum_p  # Normalized partition probabilities
-        purity_peak2 /= sum_p
-        
-    # Deconvolve signals using the GNN partitions
-    deconv_signal1 = y_corrected * purity_peak1
-    deconv_signal2 = y_corrected * purity_peak2
-    
-    # Integrate corrected peak areas
-    area1_corrected = integrate_func(deconv_signal1, t)
-    area2_corrected = integrate_func(deconv_signal2, t)
-    
-    # Compare against raw double-counting (where overlapping region is counted in both)
-    overlap_error_raw = area_raw - (area1_corrected + area2_corrected)
-    error_corrected_percent = (overlap_error_raw / area_raw) * 100
-    
-    print(f"  Deconvolved Peak 1 Corrected Area: {area1_corrected:.4f} (Raw: {area_raw:.4f})")
-    print(f"  Deconvolved Peak 2 Corrected Area: {area2_corrected:.4f} (Raw: {area_raw:.4f})")
-    print(f"  GNN Purity Partition successfully resolved double-counting. Error Corrected: {error_corrected_percent:.1f}%")
-    
-    return area1_corrected, area2_corrected
 
 def main():
+    t0 = time.time()
     print("====================================================")
-    print("   CHROMA-AGENT-ALPHA: SELF-CONTAINED DEMO RUNNER   ")
+    print("   CHROMA-AGENT-ALPHA: PHASE 3 DETERMINISTIC DEMO   ")
     print("====================================================")
-    
-    # Step 1: Generate Data
-    t, raw, baseline_gt, p1, p2 = generate_synthetic_chromatogram()
-    
-    # Step 2: ALS baseline correction
-    baseline_corrected = asymmetric_least_squares_baseline(raw, lam=1e5, p=0.01)
-    signal_cleaned = raw - baseline_corrected
-    
-    # Step 3: Peak Picking
-    peaks, _ = scipy.signal.find_peaks(signal_cleaned, height=10.0, distance=20)
-    print(f"  Peak picking found {len(peaks)} major peaks at indexes: {peaks}")
-    
-    # Calculate raw area (under the uncorrected curve including overlap)
-    area_raw = integrate_func(signal_cleaned, t)
-    
-    # Step 4: Deconvolution
-    area1_c, area2_c = simulate_gnn_deconvolution(t, signal_cleaned, peaks, area_raw)
-    
-    # Step 5: System Suitability
-    calculate_sst_metrics(t, signal_cleaned, peaks)
-    
+
+    rt, scans, mz_axis = build_synthetic_run()
+    rows, lib_mz, lib_inten, offsets = build_library()
+    X, _ = scans_to_matrix(scans, mz_axis)
+
+    print(f"[1/3] Synthetic co-eluting run: {len(rt)} scans x {len(mz_axis)} m/z")
+    comps = deconv_region(rt, X, mz_axis, max_components=3)
+    print(f"[2/3] Deconv (NNLS/MCR-ALS + VarPro-EMG): {len(comps)} components")
+    for c in comps:
+        print(
+            f"      RT={c.rt_min:.2f} area={c.area:.3f} src={c.area_source} "
+            f"emg_fb={c.emg_fallback} resid={c.residual_fraction:.4f}"
+        )
+
+    print("[3/3] Spectral match (Stein-Scott cosine, MSI 1-4):")
+    cfg = MatchConfig()
+    for c in comps:
+        res = match_query(
+            np.array(c.mz_values, float),
+            np.array(c.intensity_values, float),
+            rows,
+            lib_mz,
+            lib_inten,
+            offsets,
+            cfg,
+            ri_calibrated=False,
+        )
+        top_name = res.get("compound_name", "unidentified")
+        score = res.get("final_score", res.get("cos_fwd"))
+        print(
+            f"      RT={c.rt_min:.2f} -> {top_name} "
+            f"(MSI-{res.get('msi_level')}, score={score:.4f}, reason={res.get('abstain_reason')})"
+        )
+
+    dt = time.time() - t0
     print("----------------------------------------------------")
-    print("[5/5] Verification Results Summary:")
-    print("  - ALS Baseline Correction: SUCCESS (minimized column bleed drift)")
-    print("  - Peak Detection: SUCCESS (found ethanol and acetonitrile apices)")
-    print("  - GNN Deconvolution: SUCCESS (separated co-eluting chromatogram scans)")
-    print("  - Test Execution: PASS")
-    print("====================================================")
-    print("To install all deep learning packages for full production runs:")
-    print("  pip install -r requirements.txt")
-    print("====================================================")
+    print(f"Demo complete in {dt:.2f}s (<15s target): PASS")
+    assert len(comps) >= 2, f"expected >=2 components, got {len(comps)}"
+    assert dt < 15.0, f"demo too slow: {dt:.2f}s"
+
 
 if __name__ == "__main__":
     main()

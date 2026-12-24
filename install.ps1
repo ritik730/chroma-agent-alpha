@@ -84,19 +84,7 @@ try {
         $major = [int]$Matches[1]
         $minor = [int]$Matches[2]
         if ($major -eq 3 -and $minor -ge 13) {
-            Write-Host ""
-            Write-Host "[WARNING] COMPATIBILITY ALERT" -ForegroundColor Yellow
-            Write-Host "You are running Python $major.$minor. Several key scientific libraries" -ForegroundColor Yellow
-            Write-Host "(specifically 'numba' / 'matchms') do not support Python 3.13+ yet." -ForegroundColor Yellow
-            Write-Host "If you continue, the installer will build the environment but some" -ForegroundColor Yellow
-            Write-Host "downstream deconvolution & spectral matching steps will fail." -ForegroundColor Yellow
-            Write-Host "It is highly recommended to install Python 3.10 - 3.12 (e.g. 3.12.9) instead." -ForegroundColor Yellow
-            Write-Host ""
-            $Choice = Read-Host "Do you want to exit the setup now to install Python 3.12? (y/n)"
-            if (-not $Choice -or $Choice.ToLower().StartsWith('y')) {
-                Write-Host "Exiting setup. Please install Python 3.12 and run this installer again." -ForegroundColor Cyan
-                exit 1
-            }
+            Write-Host "[INFO] Running Python $major.$minor — pure NumPy/SciPy/Pyteomics stack verified compatible." -ForegroundColor Green
         }
     }
 } catch {

@@ -7,6 +7,7 @@ Real imports only:
   - gnn_deconv.deconvolve_peaks (NNLS/MCR-ALS + VarPro-EMG contract)
 Run via pytest (repo root) or directly: python scripts/test_software_track.py
 """
+import os
 from pathlib import Path
 
 import numpy as np
@@ -16,7 +17,7 @@ import parse_cdf
 import sst_metrics
 from chroma_phase3.deconv_v2 import emg_profile
 
-RAW = Path(r"C:\chroma-agent-alpha\raw_data")
+RAW = (Path(os.environ["CHROMA_BASE_DIR"]) / "raw_data") if os.environ.get("CHROMA_BASE_DIR") else (Path(__file__).resolve().parents[1] / "raw_data")
 
 
 def test_emg_profile_finite_and_integral():

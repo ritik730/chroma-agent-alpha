@@ -16,9 +16,10 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 INTEG = ROOT / "scripts"
 PY = sys.executable
-HP_CDF = Path(r"C:\chroma-agent-alpha\raw_data\HP_MS.CDF")
-ETH_CDF = Path(r"C:\chroma-agent-alpha\raw_data\test_ethanol_mix.cdf")
-BIO_CDF = Path(r"C:\chroma-agent-alpha\raw_data\131221ajcsa06_1.cdf")
+_RAW_DIR = (Path(os.environ["CHROMA_BASE_DIR"]) / "raw_data") if os.environ.get("CHROMA_BASE_DIR") else (ROOT / "raw_data")
+HP_CDF = _RAW_DIR / "HP_MS.CDF"
+ETH_CDF = _RAW_DIR / "test_ethanol_mix.cdf"
+BIO_CDF = _RAW_DIR / "131221ajcsa06_1.cdf"
 
 
 def _run_cli(script, args, base):

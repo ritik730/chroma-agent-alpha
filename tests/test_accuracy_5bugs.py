@@ -3,6 +3,7 @@
 All local: synthetic .qgd bytes in tmp_path, real downloaded files read-only,
 tmp dirs for pipeline/enrich. Never touches live Chroma dirs or ports.
 """
+import os
 import struct
 from pathlib import Path
 
@@ -12,7 +13,8 @@ import pytest
 import parse_cdf
 from chroma_phase3.library_ingest import is_blocked
 
-DL = Path(r"C:\Users\yaduv\Desktop\Claude COde\chroma-phase3\raw_data\downloaded_gc")
+_EXT_GC_DIR = Path(os.environ.get("CHROMA_EXT_GC_DIR", str(Path(__file__).resolve().parents[1] / "raw_data" / "downloaded_gc")))
+DL = _EXT_GC_DIR
 N163 = DL / "N163.qgd"
 
 

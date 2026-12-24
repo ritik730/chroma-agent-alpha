@@ -3,6 +3,7 @@
 Covers: parse_cdf.als_baseline + decode_delta + load_agilent_ch (real .ch),
 sst_metrics tailing/plates/resolution, KovatsCalibrator, alignment DTW.
 """
+import os
 from pathlib import Path
 
 import numpy as np
@@ -13,7 +14,7 @@ import sst_metrics
 from alignment import dtw_sakoe_chiba
 from chroma_phase3.ri_calibration import KovatsCalibrator
 
-RAW = Path(r"C:\chroma-agent-alpha\raw_data")
+RAW = (Path(os.environ["CHROMA_BASE_DIR"]) / "raw_data") if os.environ.get("CHROMA_BASE_DIR") else (Path(__file__).resolve().parents[1] / "raw_data")
 FID_CH = RAW / "FID1A.ch"
 
 

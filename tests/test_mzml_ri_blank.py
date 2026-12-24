@@ -15,7 +15,7 @@ import parse_cdf
 import spectral_match as sm
 from chroma_phase3.ri_calibration import KovatsCalibrator
 
-DL = Path(r"C:\Users\yaduv\Desktop\Claude COde\chroma-phase3\raw_data\downloaded_gc")
+DL = Path(os.environ.get("CHROMA_EXT_GC_DIR", str(Path(__file__).resolve().parents[1] / "raw_data" / "downloaded_gc")))
 ROOT = Path(__file__).resolve().parent.parent
 
 

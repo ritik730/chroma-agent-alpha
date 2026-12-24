@@ -677,7 +677,7 @@ Return ONLY a JSON array: [{{"peak_index": 337, "compound_class": "...", "compou
                     if source == "litellm":
                         r = requests.post(
                             f"{LITELLM_URL}/v1/chat/completions",
-                            headers={"Authorization": "Bearer sk-litellm-1234", "Content-Type": "application/json"},
+                            headers={"Authorization": "Bearer " + os.environ.get("LITELLM_API_KEY", "sk-litellm-local"), "Content-Type": "application/json"},
                             json={
                                 "model": model_name,
                                 "messages": [{"role": "user", "content": prompt}],
@@ -782,8 +782,8 @@ Return ONLY a JSON array: [{{"peak_index": 337, "compound_class": "...", "compou
 @app.post("/run/deconv")
 def run_deconv(req: DeconvRequest, username: str = Depends(authenticate_user)):
     """
-    Run gnn_deconv.py on a processed sample peaks JSON.
-    Uses Graph Neural Network GCN to deconvolve mixed signals.
+    Run NNLS / VarPro-EMG deconvolution (deconv_v2.py) on a processed sample peaks JSON.
+    Deterministic pure NumPy/SciPy deconvolution — no GCN, no torch.
     """
     req.sample_id = sanitize_sample_id(req.sample_id)
     input_file = PROC_DIR / f"{req.sample_id}.json"
@@ -2073,7 +2073,7 @@ def run_autonomous_pipeline(file_path: Path, sample_id: str, currently_processin
         if not match_input.exists():
             match_input = parse_output
             
-        print(f"[AUTONOMOUS RUN] Step 3/4: Spectral Similarity Matching (matchms) on {sample_id}")
+        print(f"[AUTONOMOUS RUN] Step 3/4: Stein-Scott Spectral Matching (spectral_match.py) on {sample_id}")
         subprocess.run(
             [PYTHON, str(SCRIPTS_DIR / "spectral_match.py"), str(match_input)],
             capture_output=True, text=True, timeout=900, cwd=str(BASE_DIR)

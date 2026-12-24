@@ -81,7 +81,7 @@ Where:
 
 To prevent code hallucination, all pipeline scripts processing data or generating optimization suggestions must run a **Double-Loop Audit**:
 
-1.  **Loop 1 (Execution):** The script executes mathematical integration (using `numpy.trapz`) and peak deconvolution (using the spatial-temporal GCN and EMG curve fitting).
+1.  **Loop 1 (Execution):** The script executes mathematical integration (using `numpy.trapezoid`) and peak deconvolution (using NNLS/MCR-ALS + VarPro-EMG).
 2.  **Loop 2 (Verification Assertions):** The code must run automated assertions testing physical constraints:
     ```python
     # Example assertion check

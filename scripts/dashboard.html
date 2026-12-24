@@ -1012,9 +1012,9 @@
                     </div>
                     <div id="watcher-step-2" class="watcher-step-card">
                         <div class="watcher-step-dot">2</div>
-                        <div class="watcher-step-label">Stage 02: GNN Deconv</div>
+                        <div class="watcher-step-label">Stage 02: VarPro-EMG Deconv</div>
                         <div id="watcher-step-2-status" class="watcher-step-status">Pending</div>
-                        <button id="btn-deconv" class="step-action-btn" onclick="runDeconv()" disabled style="display: none; width: 100%;">Run GNN</button>
+                        <button id="btn-deconv" class="step-action-btn" onclick="runDeconv()" disabled style="display: none; width: 100%;">Run Deconv</button>
                     </div>
                     <div id="watcher-step-3" class="watcher-step-card">
                         <div class="watcher-step-dot">3</div>
@@ -1060,7 +1060,7 @@
                                 <th style="width: 7%">RT (min)</th>
                                 <th class="col-secondary" style="width: 8%">Height (mAU)</th>
                                 <th class="col-secondary" style="width: 9%">Area (mAU·min)</th>
-                                <th class="col-secondary" style="width: 8%">GNN Purity</th>
+                                <th class="col-secondary" style="width: 8%">Component Purity</th>
                                 <th class="col-secondary" style="width: 7%">Resolution</th>
                                 <th class="col-secondary" style="width: 7%">Tailing</th>
                                 <th class="col-secondary" style="width: 8%">Plates</th>
@@ -1291,7 +1291,7 @@
                             step2Class += ' active';
                             step2Status = 'Deconvolving...';
                             pct = 35;
-                            statusText.textContent = 'Deconvolving mixed signals (GNN)...';
+                            statusText.textContent = 'Deconvolving mixed signals (VarPro-EMG)...';
                             spinner.style.display = 'block';
                         } else if (wStatus.stage === 'matching') {
                             step3Class += ' active';
@@ -1541,8 +1541,8 @@
 
         async function runDeconv() {
             if (!activeSampleId) return;
-            showLoader(true, 'Training GNN Deconvolution Network (gnn_deconv.py)...');
-            log(`Starting Graph Convolutional Network (GCN) deconvolution for ${activeSampleId}...`, 'info');
+            showLoader(true, 'Running VarPro-EMG Deconvolution (deconv_v2.py)...');
+            log(`Starting NNLS / VarPro-EMG deconvolution for ${activeSampleId}...`, 'info');
 
             try {
                 const response = await fetch(`${serverUrl}/run/deconv`, {
@@ -1553,13 +1553,13 @@
                 const res = await response.json();
                 
                 if (response.ok) {
-                    log(`GNN Deconvolution complete. Softmax check valid. Regions analyzed: ${res.n_regions}.`, 'success');
+                    log(`NNLS / VarPro-EMG deconvolution complete. Components analyzed: ${res.n_regions}.`, 'success');
                     await loadRun(activeSampleId);
                 } else {
                     log(`Error running deconv: ${res.detail?.error || res.detail}`, 'error');
                 }
             } catch (err) {
-                log(`Failed GNN deconv: ${err.message}`, 'error');
+                log(`Failed VarPro-EMG deconv: ${err.message}`, 'error');
             } finally {
                 showLoader(false);
             }
@@ -1567,8 +1567,8 @@
 
         async function runMatch() {
             if (!activeSampleId) return;
-            showLoader(true, 'Computing spectral similarity with matchms (spectral_match.py)...');
-            log(`Running matchms cosine similarity on ${activeSampleId} deconvolved spectra...`, 'info');
+            showLoader(true, 'Computing Stein-Scott spectral match (spectral_match.py)...');
+            log(`Running Stein-Scott cosine similarity on ${activeSampleId} deconvolved spectra...`, 'info');
 
             try {
                 const response = await fetch(`${serverUrl}/run/match`, {
@@ -1579,7 +1579,7 @@
                 const res = await response.json();
                 
                 if (response.ok) {
-                    log(`matchms reference spectral matching complete! matched ${res.match_count}/${res.total_peaks} peaks.`, 'success');
+                    log(`Stein-Scott spectral matching complete! matched ${res.match_count}/${res.total_peaks} peaks.`, 'success');
                     await loadRun(activeSampleId);
                 } else {
                     log(`Error running match: ${res.detail?.error || res.detail}`, 'error');
@@ -1806,7 +1806,7 @@
             if (btnDeconv && btnMatch && btnEnrich) {
                 btnDeconv.style.display = 'inline-block';
                 btnDeconv.disabled = false;
-                btnDeconv.textContent = 'Run GNN';
+                btnDeconv.textContent = 'Run Deconv';
                 btnMatch.style.display = 'inline-block';
                 btnMatch.disabled = true;
                 btnMatch.textContent = 'Run Match';
@@ -1925,7 +1925,7 @@
                         btnEnrich.style.display = 'inline-block';
 
                         btnDeconv.disabled = isDeconv;
-                        btnDeconv.textContent = isDeconv ? 'GNN Complete' : 'Run GNN';
+                        btnDeconv.textContent = isDeconv ? 'Deconv Complete' : 'Run Deconv';
 
                         btnMatch.disabled = !isDeconv || isMatched;
                         btnMatch.textContent = isMatched ? 'Match Complete' : 'Run Match';
@@ -2133,7 +2133,7 @@
                 const height = p.peak_height_mAU.toFixed(1);
                 const area = p.peak_area_mAU.toFixed(1);
                 
-                // GNN Purity
+                // Component Purity
                 let purity = '<span style="color: #6b7280; font-style: italic; font-size: 0.75rem;">Not Run</span>';
                 if (p.component_purity !== undefined) {
                     purity = p.component_purity.toFixed(2);
@@ -2265,7 +2265,7 @@
                             <div class="details-item"><strong>Index:</strong> <span>${idx}</span></div>
                             <div class="details-item"><strong>Peak Height:</strong> <span>${height} ${unit}</span></div>
                             <div class="details-item"><strong>Peak Area:</strong> <span>${area} ${unit}·min</span></div>
-                            <div class="details-item"><strong>GNN Purity:</strong> <span>${purity}</span></div>
+                            <div class="details-item"><strong>Component Purity:</strong> <span>${purity}</span></div>
                             <div class="details-item"><strong>Resolution:</strong> <span>${resolution}</span></div>
                             <div class="details-item"><strong>Tailing Factor:</strong> <span>${tailing}</span></div>
                             <div class="details-item"><strong>Theoretical Plates:</strong> <span>${plates}</span></div>
@@ -2539,7 +2539,7 @@
                     <th style="width: 7%">RT (min)</th>
                     <th class="col-secondary" style="width: 8%">Height (mAU)</th>
                     <th class="col-secondary" style="width: 9%">Area (mAU·min)</th>
-                    <th class="col-secondary" style="width: 8%">GNN Purity</th>
+                    <th class="col-secondary" style="width: 8%">Component Purity</th>
                     <th class="col-secondary" style="width: 7%">Resolution</th>
                     <th class="col-secondary" style="width: 7%">Tailing</th>
                     <th class="col-secondary" style="width: 8%">Plates</th>

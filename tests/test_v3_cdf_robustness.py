@@ -1,3 +1,4 @@
+import os
 import numpy as np
 import pytest
 from pathlib import Path
@@ -10,7 +11,7 @@ BASE = Path(__file__).resolve().parents[1]
 SEARCH_DIRS = [
     BASE / "raw_data",
     BASE / "raw_data" / "downloaded_gc",
-    Path(r"C:\Users\yaduv\Desktop\Claude COde\chroma-phase3\raw_data\downloaded_gc"),
+    Path(os.environ.get("CHROMA_EXT_GC_DIR", str(BASE / "raw_data" / "downloaded_gc"))),
 ]
 
 

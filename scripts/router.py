@@ -7,7 +7,7 @@ Bug fixed: _call_openrouter now passes headers and json separately.
 import os, requests
 from dotenv import load_dotenv
 
-load_dotenv(dotenv_path=r"C:\chroma-agent-alpha\.env")
+load_dotenv(dotenv_path=os.environ.get("CHROMA_DOTENV", ".env"))
 
 OR_URL     = os.getenv("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1")
 OR_KEY     = os.getenv("OPENROUTER_API_KEY", "")
@@ -100,7 +100,9 @@ def _call_openrouter(model: str, prompt: str, system: str = None, tier: str = "T
             antigravity_model = os.getenv("ANTIGRAVITY_MODEL", "claude-opus-4-6-thinking")
             for current_model in ("gemini-3.8-flash", "gemini-3.5-flash-lite", antigravity_model):
                 try:
-                    antigravity_base = os.getenv("ANTIGRAVITY_BASE_URL", "http://localhost:8080")
+                    antigravity_base = os.getenv("ANTIGRAVITY_BASE_URL", "").strip()
+                    if not antigravity_base:
+                        continue
                     url = f"{antigravity_base}/messages" if "/v1" in antigravity_base else f"{antigravity_base}/v1/messages"
                     r2 = requests.post(
                         url,
@@ -131,7 +133,7 @@ def _call_openrouter(model: str, prompt: str, system: str = None, tier: str = "T
 def math_verify(y: list, x: list) -> float:
     """Trapezoidal Rule verification: A = sum (y_{i-1}+y_i)/2 * (x_i - x_{i-1})"""
     import numpy as np
-    area = float(np.trapz(y=y, x=x))
+    area = float(np.trapezoid(y=y, x=x))
     print(f"[MATH CHECK] Trapezoidal area = {area:.4f} mAU·min")
     return area
 

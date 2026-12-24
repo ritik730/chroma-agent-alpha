@@ -1,6 +1,6 @@
 """
 test_real_data_pipeline.py — End-to-end integration test on real Agilent .ch and Varian .xms data.
-Verifies parsing, GNN deconvolution, spectral matching, calibration/quantification, 
+Verifies parsing, NNLS/VarPro-EMG deconvolution, spectral matching, calibration/quantification,
 and multi-sample Zarr store appending.
 """
 import os
@@ -48,7 +48,7 @@ def run_stage_pipeline(file_path: Path):
     print("  → Parsing successful!")
     
     # Stage 2: Deconvolve
-    print("[2/3] Deconvolving peaks using GNN-EMG...")
+    print("[2/3] Deconvolving peaks using NNLS/VarPro-EMG...")
     deconv_result = subprocess.run(
         [PYTHON, str(SCRIPTS_DIR / "gnn_deconv.py"), str(parse_output)],
         capture_output=True, text=True, timeout=120, cwd=str(BASE_DIR)
